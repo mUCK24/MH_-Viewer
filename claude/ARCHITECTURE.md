@@ -97,6 +97,19 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
   the CPU, and per strand an offset + the triangle frame's rotation quaternion + rest root go into
   an RGBA32F `DataTexture` (3 texels/strand) that the vertex shader reads with `textureLoad`.
 
+## Face animation (blendshape curves)
+
+`scripts/ue_export_face_anim.py` samples every float curve of a MetaHuman face AnimSequence at its
+frame rate and writes `FaceAnimations/<name>.json` (`{ name, fps, frames, duration, curves: { name:
+[value per frame] } }`, constant-zero curves dropped). `Character.playFace( entry )` matches curves to
+morph targets by control name, case-insensitively (`ctrl_expressions_browdownl` -> `browDownL`);
+`_faceAnimation()` writes the interpolated values into the per-frame morph set after expressions and
+face idle, so animated controls win and untouched ones (blinks, saccades) keep working. Facial
+groom layers follow it like any blendshape change. Unmatched curves are skipped: the wrinkle-map
+masks (`head_cm*_color_head_wm*`) have no morph target, and bone tracks are ignored (the glb exports
+have no facial joints). The Animation tab's **Face animation** section plays / pauses / scrubs it
+(speed, loop), and it's part of the saved character settings.
+
 ## Per-character settings (`src/viewer/Settings.js`)
 
 `captureSettings( viewer )` / `applySettings( viewer, data, { animations } )` turn everything the

@@ -86,6 +86,20 @@ node scripts/groom2hair.mjs Mustache_S_ChinStrap.ucurves --fit Models/Stephane.g
 The fit matches roots against the whole head mesh except the bottom of the neck (earlier versions
 used only the upper 45 %, which missed chins and beards).
 
+## Face animations (not grooms, same Unreal route)
+
+```bat
+"<UE>\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "<Project>\<Project>.uproject" ^
+  -run=pythonscript -script="<repo>\scripts\ue_export_face_anim.py" ^
+  "-ini:Engine:[/Script/PythonScriptPlugin.PythonScriptPluginSettings]:bRunPipInstallOnStartup=False" ^
+  -unattended -nullrhi -nosplash -nop4 -nosound ^
+  -FaceAnimAsset=/Game/mhc_mh001_fmn_rom_face -FaceAnimOut=<repo>/FaceAnimations/mhc_mh001_fmn_rom_face.json
+```
+
+Add `-FaceAnimInspect` to only log the asset's class, length, frame rate and curve names.
+`mhc_mh001_fmn_rom_face` (MHC project): 45.3 s at 60 fps, 240 curves, 149-156 match the
+characters' morph targets.
+
 ## 3. Procedural test groom
 
 `node scripts/procedural-groom.mjs Models/Firefighter_M.glb` grows a short combed-back haircut on

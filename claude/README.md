@@ -91,6 +91,7 @@ src/viewer/materials/       CharacterMaterials (role classification + upgrades),
 src/viewer/hair/HairStrands.js  strand groom runtime (hair + eyebrows layers)
 scripts/                    offline groom tools (Node + Python), see GROOM_PIPELINE.md
 Models/ Animations/ Hair/   assets, auto-discovered
+FaceAnimations/             blendshape-curve face animations (JSON from scripts/ue_export_face_anim.py)
 Settings/                   saved per-character settings (<model>.json), created by the panel's Save
 claude/                     this hand-over
 ```
