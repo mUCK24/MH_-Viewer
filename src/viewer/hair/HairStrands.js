@@ -4,7 +4,7 @@ import {
 	attribute, vertexIndex, uniform, varying, vec3, vec4, float, cross, mix, max, smoothstep, hash,
 	modelWorldMatrix, modelWorldMatrixInverse, cameraViewMatrix, cameraPosition, positionViewDirection,
 	diffuseColor, screenCoordinate, interleavedGradientNoise, BRDF_Lambert, mx_noise_float, textureLoad, ivec2,
-	storage, positionPrevious, unpackUnorm2x16, unpackSnorm4x8, select, uint, instanceIndex
+	storage, positionPrevious, unpackUnorm2x16, unpackSnorm4x8, select, uint, instanceIndex, frameId
 } from 'three/tsl';
 
 /**
@@ -31,13 +31,12 @@ import {
 
 // per-frame, from the main camera; shared by every groom
 const frameParams = {
-	minPixels: uniform( 0.9 ), // minimum ribbon width on screen, in pixels
 	pixelSize: uniform( 0.001 ), // world size of one pixel at 1 m
 	eye: uniform( new THREE.Vector3() )
 };
 
 /** Look controls of one groom (each groom layer has its own set, shared with the UI). */
-function groomParams( { color, tipColor, tipBlend, variation, shine } ) {
+function groomParams( { color, tipColor, tipBlend, variation, shine, minPixels = 0.9 } ) {
 
 	return {
 		color: uniform( new THREE.Color( color ) ), // root colour
@@ -47,6 +46,8 @@ function groomParams( { color, tipColor, tipBlend, variation, shine } ) {
 		widthScale: uniform( 1 ),
 		shine: uniform( shine ),
 		lodWidth: uniform( 1 ),
+		// minimum ribbon width on screen (pixels); thinner strands are drawn this wide with less coverage
+		minPixels: uniform( minPixels ),
 		...frameParams
 	};
 
@@ -54,11 +55,15 @@ function groomParams( { color, tipColor, tipBlend, variation, shine } ) {
 
 // scalp hair: melanin 0.8 (root) with slightly sun-bleached ends
 export const hairParams = groomParams( { color: '#2c1d13', tipColor: '#47301f', tipBlend: 0.45, variation: 0.6, shine: 0.5 } );
+// Facial hair (no distance LOD, temporally dithered coverage, see HairMaterial) is drawn at least
+// 1.2 px wide. Measured on Stephane's beard, % of pixels changing per frame on a still image:
+// alphaHash 5 % at any width; dithered 2.4 % at 0.9 px, 1.8 % at 1.2 px, 1.1 % at 2 px. Beyond
+// ~1.2 px TRAA starts clamping the sparse samples away and the beard looks visibly thinner.
 // eyebrows: darker than the hair, nearly uniform along their short length, less shiny
-export const browParams = groomParams( { color: '#1b120c', tipColor: '#24180f', tipBlend: 0.6, variation: 0.4, shine: 0.3 } );
+export const browParams = groomParams( { color: '#1b120c', tipColor: '#24180f', tipBlend: 0.6, variation: 0.4, shine: 0.3, minPixels: 1.2 } );
 // beards and moustaches: like the brows, a little lighter towards the tips
-export const beardParams = groomParams( { color: '#221710', tipColor: '#2f2015', tipBlend: 0.5, variation: 0.5, shine: 0.35 } );
-export const mustacheParams = groomParams( { color: '#221710', tipColor: '#2f2015', tipBlend: 0.5, variation: 0.5, shine: 0.35 } );
+export const beardParams = groomParams( { color: '#221710', tipColor: '#2f2015', tipBlend: 0.5, variation: 0.5, shine: 0.35, minPixels: 1.2 } );
+export const mustacheParams = groomParams( { color: '#221710', tipColor: '#2f2015', tipBlend: 0.5, variation: 0.5, shine: 0.35, minPixels: 1.2 } );
 
 // Natural hair colours by melanin (eumelanin: platinum -> black) and redness (pheomelanin:
 // the same lightness shifted to strawberry / copper / auburn). sRGB stops, interpolated in linear.
@@ -366,14 +371,17 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 	 * @param {object} params groomParams() uniforms
 	 * @param {THREE.DataTexture|null} deform per-strand root deformation (3 texels per strand:
 	 *   offset, rotation quaternion, rest root; file meters), or null for a rigid groom
+	 * @param {boolean} temporalDither coverage dithered with a per-frame threshold (facial hair, see below)
 	 */
-	constructor( hair, params, deform = null, buffers = null ) {
+	constructor( hair, params, deform = null, buffers = null, temporalDither = false ) {
 
 		super( { side: THREE.DoubleSide, roughness: 0.45, metalness: 0 } );
 		this.isHairMaterial = true;
 		this.params = params;
-		this.alphaHash = true; // dithered coverage, resolved by TRAA (PostFX)
 		this.transparent = false;
+		// coverage -> dithered discards, resolved by TRAA (PostFX); temporalDither replaces three's
+		// alphaHash further down
+		this.alphaHash = ! temporalDither;
 
 		const P = hair.points;
 		const size = hair.max.map( ( v, c ) => v - hair.min[ c ] );
@@ -485,6 +493,20 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 
 		// shadow map: same coverage, hashed in shadow-map space
 		this.maskShadowNode = coverage.greaterThan( interleavedGradientNoise( screenCoordinate.xy ) );
+
+		if ( temporalDither ) {
+
+			// Facial hair has no distance LOD, so its strands stay sub-pixel with very low coverage.
+			// alphaHash's threshold is fixed in object space, so TRAA keeps seeing the same few noisy
+			// samples and the hair sparkles (~5 % of beard pixels changing every frame on a still
+			// image). A per-pixel threshold that moves every frame (golden-ratio steps over interleaved
+			// gradient noise) lets the TRAA history average towards the true coverage (1.8 % at
+			// 1.2 px), while the strands keep their own depth, normals and motion vectors. (Alpha
+			// blending flickered least but lost the motion vectors: the beard ghosted under motion.)
+			const threshold = interleavedGradientNoise( screenCoordinate.xy ).add( frameId.toFloat().mul( 0.6180339887 ) ).fract();
+			this.maskNode = coverage.greaterThan( threshold );
+
+		}
 
 	}
 
@@ -701,7 +723,7 @@ export class HairStrands {
 		const deform = this.followMorphs && this._face ? this._bindToFace( hair, rootOf ) : null;
 		const useStorage = this.viewer.renderer?.backend?.isWebGPUBackend === true;
 		const { geometry, buffers } = buildGeometry( hair, useStorage );
-		const material = new HairMaterial( hair, this.params, deform?.texture ?? null, buffers );
+		const material = new HairMaterial( hair, this.params, deform?.texture ?? null, buffers, this.kind !== 'hair' );
 		const mesh = new THREE.Mesh( geometry, material );
 		if ( buffers ) freeAfterUpload( mesh, [ buffers.pos, buffers.tan ] );
 		mesh.name = LAYER_DEFAULTS[ this.kind ].name;
@@ -1014,7 +1036,7 @@ export class HairStrands {
 
 			const dist = this.mesh.getWorldPosition( _v ).distanceTo( frameParams.eye.value );
 			const strandPixels = this.hair.maxWidth * 0.6 * this.params.widthScale.value / ( Math.max( dist, 0.05 ) * pixelSize );
-			fraction = Math.min( 1, Math.max( this.lodFloor, this.lodBias * strandPixels / frameParams.minPixels.value ) );
+			fraction = Math.min( 1, Math.max( this.lodFloor, this.lodBias * strandPixels / this.params.minPixels.value ) );
 
 		}
 
