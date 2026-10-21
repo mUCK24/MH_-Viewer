@@ -84,8 +84,9 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
 * LOD: coverage-preserving — draws fewer, proportionally wider strands when strands are
   sub-pixel (`lodBias` 1.5, floor 8%); on WebGPU that's just the instance count.
 * Layers: `viewer.hair` is the scalp layer (params `hairParams`) and owns the facial layers
-  `viewer.hair.brows` (`browParams`, grooms named brow/lash) and `viewer.hair.beard`
-  (`beardParams`, grooms named beard/goatee/mustache/moustache/stubble/sideburn); each has its own
+  `viewer.hair.brows` (`browParams`, grooms named brow/lash), `viewer.hair.beard`
+  (`beardParams`, beard/goatee/stubble/sideburn) and `viewer.hair.mustache` (`mustacheParams`,
+  mustache/moustache); one groom per layer at a time, each layer has its own
   panel section and saved settings, and facial layers follow the blendshapes.
   The scalp layer hides the model's own hair cards (`HairBlind`/`HairClip`-style meshes) while
   strands are shown.

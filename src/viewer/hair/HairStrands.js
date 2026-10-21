@@ -56,8 +56,9 @@ function groomParams( { color, tipColor, tipBlend, variation, shine } ) {
 export const hairParams = groomParams( { color: '#2c1d13', tipColor: '#47301f', tipBlend: 0.45, variation: 0.6, shine: 0.5 } );
 // eyebrows: darker than the hair, nearly uniform along their short length, less shiny
 export const browParams = groomParams( { color: '#1b120c', tipColor: '#24180f', tipBlend: 0.6, variation: 0.4, shine: 0.3 } );
-// beards / moustaches: like the brows, a little lighter towards the tips
+// beards and moustaches: like the brows, a little lighter towards the tips
 export const beardParams = groomParams( { color: '#221710', tipColor: '#2f2015', tipBlend: 0.5, variation: 0.5, shine: 0.35 } );
+export const mustacheParams = groomParams( { color: '#221710', tipColor: '#2f2015', tipBlend: 0.5, variation: 0.5, shine: 0.35 } );
 
 // Natural hair colours by melanin (eumelanin: platinum -> black) and redness (pheomelanin:
 // the same lightness shifted to strawberry / copper / auburn). sRGB stops, interpolated in linear.
@@ -508,19 +509,21 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 const norm = ( s ) => String( s ?? '' ).toLowerCase().replace( /[^a-z0-9]/g, '' );
 
 // which layer a groom file belongs to, by name
-const BEARD = /beard|goatee|mustache|moustache|stubble|sideburn/i;
+const MUSTACHE = /mustache|moustache/i;
+const BEARD = /beard|goatee|stubble|sideburn/i;
 const BROWS = /brow|lash/i;
-const kindOf = ( name ) => BEARD.test( name ) ? 'beard' : BROWS.test( name ) ? 'brows' : 'hair';
+const kindOf = ( name ) => MUSTACHE.test( name ) ? 'mustache' : BEARD.test( name ) ? 'beard' : BROWS.test( name ) ? 'brows' : 'hair';
 
 const LAYER_DEFAULTS = {
 	hair: { melanin: 0.8, tipLighten: 0.12, name: 'HairStrands' },
 	brows: { melanin: 0.9, tipLighten: 0.04, name: 'BrowStrands' },
-	beard: { melanin: 0.85, tipLighten: 0.08, name: 'BeardStrands' }
+	beard: { melanin: 0.85, tipLighten: 0.08, name: 'BeardStrands' },
+	mustache: { melanin: 0.85, tipLighten: 0.08, name: 'MustacheStrands' }
 };
 
 /**
  * One groom layer on the current character. The default instance is the scalp hair; it owns the
- * facial layers `brows` and `beard`, whose roots follow the face's blendshapes.
+ * facial layers `brows`, `beard` and `mustache`, whose roots follow the face's blendshapes.
  */
 export class HairStrands {
 
@@ -550,7 +553,8 @@ export class HairStrands {
 		this._deform = null;
 		this.brows = facial ? null : new HairStrands( viewer, { kind: 'brows', params: browParams } );
 		this.beard = facial ? null : new HairStrands( viewer, { kind: 'beard', params: beardParams } );
-		this.facialLayers = facial ? [] : [ this.brows, this.beard ];
+		this.mustache = facial ? null : new HairStrands( viewer, { kind: 'mustache', params: mustacheParams } );
+		this.facialLayers = facial ? [] : [ this.brows, this.beard, this.mustache ];
 		if ( facial ) this.setMelanin( this.melanin, this.redness );
 
 	}
@@ -621,14 +625,14 @@ export class HairStrands {
 
 			}
 
-			if ( this.kind === 'beard' ) {
+			if ( this.kind === 'beard' || this.kind === 'mustache' ) {
 
-				if ( BEARD.test( names ) ) this.cards.push( o );
+				if ( ( this.kind === 'beard' ? BEARD : MUSTACHE ).test( names ) ) this.cards.push( o );
 				return;
 
 			}
 
-			if ( /lash|brow|fuzz|peach/i.test( names ) || BEARD.test( names ) ) return;
+			if ( /lash|brow|fuzz|peach/i.test( names ) || BEARD.test( names ) || MUSTACHE.test( names ) ) return;
 			if ( /(^|[^a-z])hair/i.test( `${o.name} ${o.parent?.name ?? ''}` ) || o.userData.role === 'hairCard' ) this.cards.push( o );
 
 		} );

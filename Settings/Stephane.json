@@ -1,0 +1,147 @@
+{
+	"version": 1,
+	"quality": "high",
+	"lighting": {
+		"preset": "rim",
+		"rotation": 180,
+		"lightScale": 1,
+		"environment": 0.6,
+		"exposure": 0.87,
+		"toneMapping": "aces",
+		"shadowSoftness": 0.05,
+		"floorShadow": 0.29,
+		"backgroundTop": "#20252c",
+		"backgroundBottom": "#060708"
+	},
+	"character": {
+		"expression": "neutral",
+		"jawOpen": 0,
+		"turntableSpeed": -17,
+		"skinNormalStrength": 1.92
+	},
+	"skin": {
+		"normalBlur": [
+			0.84,
+			0.445,
+			0.252
+		],
+		"wrap": [
+			0.0546,
+			0.020800000000000003,
+			0.010400000000000001
+		],
+		"scatterTint": [
+			1,
+			0.32,
+			0.18
+		],
+		"lobe0": 0.75,
+		"lobe1": 1.3,
+		"lobeMix": 0.98,
+		"specular": 0.5,
+		"backScatter": 0.94,
+		"backScatterColor": [
+			1,
+			0.22,
+			0.12
+		],
+		"enabled": 1,
+		"roughnessMul": 1.0733951487536075,
+		"roughnessBias": 0,
+		"albedoGain": 1.05,
+		"saturation": 1,
+		"contrast": 1
+	},
+	"eyes": {
+		"irisDepth": 0.16,
+		"pupilScale": 1,
+		"irisBrightness": 1.31,
+		"scleraBrightness": 1.6,
+		"limbus": 1,
+		"irisConcavity": 0.6,
+		"corneaRoughness": 0.03,
+		"irisUVRadius": 0.152,
+		"pupilUVRadius": 0.043,
+		"refraction": 1,
+		"pupilColor": "#050403",
+		"irisColor": "#492c18",
+		"irisTint": 0.45
+	},
+	"hair": {
+		"enabled": true,
+		"groom": "Hair S Messy",
+		"melanin": 0.8,
+		"redness": 0,
+		"density": 1,
+		"lod": true,
+		"followMorphs": false,
+		"color": "#2c1d13",
+		"tipColor": "#47301f",
+		"tipBlend": 0.45,
+		"variation": 0.6,
+		"widthScale": 1,
+		"shine": 0
+	},
+	"brows": {
+		"enabled": true,
+		"groom": "Eyebrows M Dense",
+		"melanin": 1,
+		"redness": 0.22,
+		"density": 1,
+		"lod": false,
+		"followMorphs": true,
+		"color": "#0e0907",
+		"tipColor": "#180e0a",
+		"tipBlend": 0.6,
+		"variation": 1,
+		"widthScale": 1.3,
+		"shine": 0
+	},
+	"beard": {
+		"enabled": true,
+		"groom": "Goatee L Wavy",
+		"melanin": 0.85,
+		"redness": 0,
+		"density": 1,
+		"lod": false,
+		"followMorphs": true,
+		"color": "#271911",
+		"tipColor": "#362417",
+		"tipBlend": 0.5,
+		"variation": 1,
+		"widthScale": 1,
+		"shine": 0.12
+	},
+	"post": {
+		"settings": {
+			"ao": "ssgi",
+			"contactShadows": true,
+			"bloom": true,
+			"dof": false,
+			"sharpen": true,
+			"grain": true,
+			"vignette": true
+		},
+		"uniforms": {
+			"bloomStrength": 0.06,
+			"vignette": 0.63,
+			"grain": 0.06,
+			"focalLength": 0.15,
+			"bokehScale": 3,
+			"sharpness": 0.25,
+			"saturation": 1,
+			"hue": 0,
+			"contrast": 0.98
+		}
+	},
+	"animation": {
+		"clip": "Idle",
+		"speed": 1,
+		"crossfade": 0.4,
+		"loop": true,
+		"paused": false,
+		"faceIdle": true
+	},
+	"model": "Stephane",
+	"savedAt": "2026-10-21T02:34:21.229Z"
+}

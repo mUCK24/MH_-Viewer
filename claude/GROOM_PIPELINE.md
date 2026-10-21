@@ -43,7 +43,7 @@ plugin is enabled for that run only).
   `/Game/MetaHumans/Pia/Grooms/Eyebrows_L_Shaded`, `/Game/MetaHumans/Groom/Hair_S_UpdoBuns`,
   `/Game/MetaHumans/Groom/Eyebrows_M_Thin`; and in `O:\Projects\AS_MH` (UE 5.8, note the
   `Metahumans` spelling): `/Game/Metahumans/Stephane/Grooms/Hair_S_Messy`, `.../Goatee_L_Wavy`,
-  `.../Eyebrows_M_Dense`. AS_MH holds many more characters (Arab_M_*, Students, Concierge, …) with
+  `.../Eyebrows_M_Dense`, `.../Mustache_S_ChinStrap`. AS_MH holds many more characters (Arab_M_*, Students, Concierge, …) with
   their own `Grooms` folders. The intermediate `.ucurves` files are not in the repo (re-export if
   needed).
 
@@ -80,6 +80,7 @@ node scripts/groom2hair.mjs Eyebrows_M_Thin.ucurves --fit Models/Chinese_F_V1.gl
 node scripts/groom2hair.mjs Hair_S_Messy.ucurves --fit Models/Stephane.glb --align-only --points 24 -o Hair/Hair_S_Messy.hair
 node scripts/groom2hair.mjs Goatee_L_Wavy.ucurves --fit Models/Stephane.glb --align-only --points 16 -o Hair/Goatee_L_Wavy.hair
 node scripts/groom2hair.mjs Eyebrows_M_Dense.ucurves --fit Models/Stephane.glb --align-only --points 8 -o Hair/Eyebrows_M_Dense.hair
+node scripts/groom2hair.mjs Mustache_S_ChinStrap.ucurves --fit Models/Stephane.glb --align-only --points 16 -o Hair/Mustache_S_ChinStrap.hair
 ```
 
 The fit matches roots against the whole head mesh except the bottom of the neck (earlier versions

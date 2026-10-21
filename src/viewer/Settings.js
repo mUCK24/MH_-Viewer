@@ -1,6 +1,6 @@
 import { skinParams } from './materials/SkinMaterial.js';
 import { eyeParams } from './materials/EyeMaterial.js';
-import { hairParams, browParams, beardParams } from './hair/HairStrands.js';
+import { hairParams, browParams, beardParams, mustacheParams } from './hair/HairStrands.js';
 
 /**
  * Per-character settings: a plain JSON snapshot of everything the panel controls (lighting,
@@ -97,6 +97,7 @@ export function captureSettings( viewer ) {
 		hair: captureGroom( hair, hairParams ),
 		brows: captureGroom( hair?.brows, browParams ),
 		beard: captureGroom( hair?.beard, beardParams ),
+		mustache: captureGroom( hair?.mustache, mustacheParams ),
 		// on/off switches and values are kept apart (both have a "grain" and a "vignette")
 		post: { settings: { ...post.settings }, uniforms: dumpUniforms( post.uniforms, POST_UNIFORMS ) },
 		animation: {
@@ -155,6 +156,7 @@ export async function applySettings( viewer, s, { animations = [] } = {} ) {
 	await applyGroom( hair, hairParams, s.hair );
 	await applyGroom( hair?.brows, browParams, s.brows );
 	await applyGroom( hair?.beard, beardParams, s.beard );
+	await applyGroom( hair?.mustache, mustacheParams, s.mustache );
 
 	if ( s.post ) {
 
