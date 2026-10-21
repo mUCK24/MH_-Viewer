@@ -89,6 +89,7 @@ export class Character {
 		this.restClip = this.buildRestClip();
 		this.indexMorphs();
 		this.indexBones();
+		this.face = null; // a face clip is re-matched per character (morph indices differ)
 		if ( this.skinNormalStrength !== undefined ) this.setSkinNormalStrength( this.skinNormalStrength );
 
 		this.stats = this.computeStats( summary );
@@ -248,12 +249,14 @@ export class Character {
 
 		} );
 
+		this.morphShortByLower = new Map(); // face-animation curves come lower-case from Unreal
 		if ( ! this.morphMeshes.length ) return;
 		const dict = this.morphMeshes[ 0 ].morphTargetDictionary;
 		for ( const [ name, i ] of Object.entries( dict ) ) {
 
 			const short = name.replace( /^.*expressions_/, '' ).replace( /^.*\./, '' );
 			this.morphIndex.set( short, i );
+			this.morphShortByLower.set( short.toLowerCase(), short );
 
 		}
 
@@ -429,6 +432,7 @@ export class Character {
 		}
 
 		if ( this.alive && this.morphMeshes.length ) this._idleFace( dt, t, frame );
+		this._faceAnimation( dt, frame );
 		for ( const [ key, v ] of Object.entries( frame ) ) this._applyMorph( key, v );
 
 		if ( ! this.action ) {
@@ -437,6 +441,75 @@ export class Character {
 			else this._restBody();
 
 		}
+
+	}
+
+	// ---- face animation: per-frame blendshape curves (FaceAnimations/*.json) -------------------
+
+	/**
+	 * Plays a face animation entry ({ url, name }) exported by scripts/ue_export_face_anim.py, or
+	 * stops it with null. Curves are matched to morph targets by control name
+	 * (ctrl_expressions_browDownL -> browDownL); unmatched curves (e.g. wrinkle-map masks) are skipped.
+	 */
+	async playFace( entry, { loop = this.face?.loop ?? true, speed = this.face?.speed ?? 1 } = {} ) {
+
+		this.stopFace();
+		if ( ! entry ) return null;
+		this._faceCache ??= new Map();
+		if ( ! this._faceCache.has( entry.url ) ) this._faceCache.set( entry.url, fetch( entry.url ).then( ( r ) => {
+
+			if ( ! r.ok ) throw new Error( `${entry.name}: HTTP ${r.status}` );
+			return r.json();
+
+		} ) );
+		const data = await this._faceCache.get( entry.url );
+
+		const tracks = [];
+		const names = Object.keys( data.curves );
+		for ( const name of names ) {
+
+			const key = this.morphShortByLower?.get( name.toLowerCase().replace( /^.*expressions_/, '' ) );
+			if ( key ) tracks.push( { key, values: Float32Array.from( data.curves[ name ] ) } );
+
+		}
+
+		this.face = {
+			entry, tracks, loop, speed, paused: false, time: 0,
+			fps: data.fps, frames: data.frames, duration: ( data.frames - 1 ) / data.fps,
+			matched: tracks.length, total: names.length
+		};
+		return this.face;
+
+	}
+
+	stopFace() {
+
+		if ( ! this.face ) return;
+		for ( const tr of this.face.tracks ) this._applyMorph( tr.key, 0 );
+		this.face = null;
+
+	}
+
+	seekFace( time ) {
+
+		if ( this.face ) this.face.time = Math.min( Math.max( time, 0 ), this.face.duration );
+
+	}
+
+	_faceAnimation( dt, frame ) {
+
+		const f = this.face;
+		if ( ! f ) return;
+		if ( ! f.paused ) {
+
+			f.time += dt * f.speed;
+			if ( f.time > f.duration ) f.time = f.loop ? f.time % f.duration : f.duration;
+
+		}
+
+		const x = Math.min( f.time * f.fps, f.frames - 1 );
+		const i = Math.floor( x ), j = Math.min( i + 1, f.frames - 1 ), a = x - i;
+		for ( const tr of f.tracks ) frame[ tr.key ] = tr.values[ i ] + ( tr.values[ j ] - tr.values[ i ] ) * a;
 
 	}
 

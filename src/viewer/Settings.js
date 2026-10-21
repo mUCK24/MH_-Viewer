@@ -106,7 +106,8 @@ export function captureSettings( viewer ) {
 			crossfade: ch.crossfade ?? 0.4,
 			loop: ch.loop ?? true,
 			paused: ch.action?.paused ?? false,
-			faceIdle: ch.alive
+			faceIdle: ch.alive,
+			face: ch.face ? { clip: ch.face.entry.name, speed: ch.face.speed, loop: ch.face.loop, paused: ch.face.paused } : { clip: null }
 		}
 	};
 
@@ -115,8 +116,9 @@ export function captureSettings( viewer ) {
 /**
  * Applies a snapshot (missing sections / keys keep their current values).
  * @param {object} options.animations the animation entries ({ url, name, fileName }) to resolve the clip by name
+ * @param {object} options.faceAnimations the face animation entries ({ url, name })
  */
-export async function applySettings( viewer, s, { animations = [] } = {} ) {
+export async function applySettings( viewer, s, { animations = [], faceAnimations = [] } = {} ) {
 
 	if ( ! s ) return;
 	const { studio, post, character: ch, hair } = viewer;
@@ -181,6 +183,19 @@ export async function applySettings( viewer, s, { animations = [] } = {} ) {
 		}
 
 		if ( A.paused !== undefined ) ch.setPaused( A.paused );
+		if ( A.face ) {
+
+			const entry = A.face.clip ? faceAnimations.find( ( e ) => e.name === A.face.clip ) : null;
+			if ( ( entry ?? null ) !== ( ch.face?.entry ?? null ) ) {
+
+				if ( entry ) await ch.playFace( entry, { loop: A.face.loop ?? true, speed: A.face.speed ?? 1 } );
+				else ch.stopFace();
+
+			}
+
+			if ( ch.face ) Object.assign( ch.face, { speed: A.face.speed ?? ch.face.speed, loop: A.face.loop ?? ch.face.loop, paused: A.face.paused ?? false } );
+
+		}
 
 	}
 

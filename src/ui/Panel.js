@@ -91,7 +91,7 @@ const section = ( title, ...rows ) => h( 'section', {}, h( 'h3', {}, title ), ..
 
 const fmtTime = ( t ) => t.toFixed( 1 ) + 's';
 
-export function buildPanel( el, viewer, { models, animations, onPickModel, onFile, characterSettings } ) {
+export function buildPanel( el, viewer, { models, animations, faceAnimations = [], onPickModel, onFile, characterSettings } ) {
 
 	const post = viewer.post;
 	const ch = viewer.character;
@@ -134,6 +134,78 @@ export function buildPanel( el, viewer, { models, animations, onPickModel, onFil
 		}
 
 		render();
+
+	};
+
+	// face animation (blendshape curves, FaceAnimations/*.json)
+	let faceError = null;
+	let faceLoading = null;
+	const playFace = async ( entry ) => {
+
+		faceError = null;
+		faceLoading = entry;
+		render();
+		try {
+
+			await ch.playFace( entry );
+
+		} catch ( e ) {
+
+			console.error( e );
+			faceError = `${entry?.name}: ${e.message}`;
+
+		}
+
+		faceLoading = null;
+		render();
+
+	};
+
+	const faceTransport = {};
+	const renderFace = () => {
+
+		const f = ch.face;
+		const faceRow = ( entry ) => {
+
+			const active = entry ? f?.entry === entry : ! f;
+			return h( 'button', { class: 'clip' + ( active ? ' active' : '' ), onclick: () => playFace( entry ), 'aria-pressed': active ? 'true' : 'false' },
+				h( 'span', { class: 'clip-icon' }, active ? '▶' : '' ),
+				h( 'span', { class: 'clip-name' }, entry ? entry.name : 'None' ),
+				h( 'span', { class: 'clip-meta' }, faceLoading === entry && entry ? 'loading…' : active && f ? fmtTime( f.duration ) : '' ) );
+
+		};
+
+		faceTransport.time = h( 'output', {}, f ? `${fmtTime( f.time )} / ${fmtTime( f.duration )}` : '—' );
+		faceTransport.scrub = h( 'input', { type: 'range', min: 0, max: f?.duration || 1, step: 0.01, value: f?.time ?? 0, disabled: ! f,
+			'aria-label': 'Face timeline',
+			onpointerdown: () => faceTransport.dragging = true,
+			onpointerup: () => faceTransport.dragging = false,
+			oninput: () => ch.seekFace( parseFloat( faceTransport.scrub.value ) ) } );
+		const play = h( 'button', { class: 'transport-btn', disabled: ! f, onclick: () => {
+
+			f.paused = ! f.paused;
+			render();
+
+		} }, f?.paused ? 'Play' : 'Pause' );
+
+		return section( 'Face animation',
+			h( 'div', { class: 'clips' }, faceRow( null ), faceAnimations.map( faceRow ) ),
+			faceError ? h( 'p', { class: 'hint error' }, faceError ) : null,
+			h( 'div', { class: 'transport' }, play, h( 'div', { class: 'slider' }, faceTransport.scrub, faceTransport.time ) ),
+			slider( 'Speed', { min: 0, max: 2, step: 0.05, value: f?.speed ?? 1, format: ( v ) => v.toFixed( 2 ) + '×', onInput: ( v ) => {
+
+				if ( ch.face ) ch.face.speed = v;
+
+			} } ),
+			toggle( 'Loop', { value: f?.loop ?? true, onChange: ( v ) => {
+
+				if ( ch.face ) ch.face.loop = v;
+
+			} } ),
+			h( 'p', { class: 'hint' }, f
+				? `${f.matched} of ${f.total} curves drive this character's blendshapes (the rest, e.g. wrinkle-map masks, have no matching morph target).`
+				: 'Blendshape animations exported from Unreal (scripts/ue_export_face_anim.py). Put them in /FaceAnimations.' )
+		);
 
 	};
 
@@ -186,6 +258,7 @@ export function buildPanel( el, viewer, { models, animations, onPickModel, onFil
 				toggle( 'Face idle', { value: ch.alive, onChange: ( v ) => ch.alive = v } ),
 				h( 'p', { class: 'hint' }, 'Face idle adds blinks, eye saccades and breathing on top of any clip.' )
 			),
+			ch.morphIndex.size ? renderFace() : null,
 			settingsSection()
 		];
 
@@ -193,6 +266,13 @@ export function buildPanel( el, viewer, { models, animations, onPickModel, onFil
 
 	// live timeline while the Animation tab is open
 	viewer.on( 'frame', () => {
+
+		if ( tab === 'animation' && ! el.hidden && faceTransport.scrub?.isConnected && ch.face ) {
+
+			if ( ! faceTransport.dragging ) faceTransport.scrub.value = ch.face.time;
+			faceTransport.time.textContent = `${fmtTime( ch.face.time )} / ${fmtTime( ch.face.duration )}`;
+
+		}
 
 		if ( tab !== 'animation' || el.hidden || ! transport.scrub || ! ch.action ) return;
 		const a = ch.action;

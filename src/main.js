@@ -26,6 +26,11 @@ const foundAnims = import.meta.glob( '../Animations/*.{fbx,glb,gltf}', { query: 
 const animations = Object.entries( foundAnims ).map( ( [ path, url ] ) => ( { url, fileName: path.split( '/' ).pop(), name: path.split( '/' ).pop().replace( /\.\w+$/, '' ) } ) )
 	.sort( ( a, b ) => a.name.localeCompare( b.name, undefined, { numeric: true } ) );
 
+// Face animations: per-frame blendshape curves exported from Unreal (scripts/ue_export_face_anim.py).
+const foundFace = import.meta.glob( '../FaceAnimations/*.json', { query: '?url', import: 'default', eager: true } );
+const faceAnimations = Object.entries( foundFace ).map( ( [ path, url ] ) => ( { url, name: path.split( '/' ).pop().replace( /\.json$/i, '' ) } ) )
+	.sort( ( a, b ) => a.name.localeCompare( b.name ) );
+
 // Strand grooms (.hair, see scripts/groom2hair.mjs) live in /Hair; each names the model it fits.
 const foundHair = import.meta.glob( '../Hair/*.hair', { query: '?url', import: 'default', eager: true } );
 const grooms = Object.entries( foundHair ).map( ( [ path, url ] ) => ( { url, fileName: path.split( '/' ).pop(), name: path.split( '/' ).pop().replace( /\.hair$/i, '' ).replace( /[_-]+/g, ' ' ) } ) )
@@ -126,7 +131,7 @@ async function applyCharacterSettings( key ) {
 	const saved = await storedSettings( key );
 	try {
 
-		await applySettings( viewer, saved?.data ?? startupSettings, { animations } );
+		await applySettings( viewer, saved?.data ?? startupSettings, { animations, faceAnimations } );
 
 	} catch ( e ) {
 
@@ -197,7 +202,7 @@ const characterSettings = {
 
 		} catch {}
 
-		await applySettings( viewer, startupSettings, { animations } );
+		await applySettings( viewer, startupSettings, { animations, faceAnimations } );
 		settingsState.status = settingsFiles[ currentKey ] ? `Reset to defaults (Settings/${currentKey}.json is still on disk; save to overwrite).` : 'Reset to defaults.';
 
 	},
@@ -214,7 +219,7 @@ const characterSettings = {
 	async importFile( file ) {
 
 		const data = JSON.parse( await file.text() );
-		await applySettings( viewer, data, { animations } );
+		await applySettings( viewer, data, { animations, faceAnimations } );
 		settingsState.status = `Imported ${file.name} (not saved yet).`;
 
 	}
@@ -383,6 +388,7 @@ viewer.on( 'frame', ( dt ) => {
 		animations,
 		onPickModel: ( url ) => loadUrl( url, models.find( ( m ) => m.url === url )?.name ),
 		onFile: loadFile,
+		faceAnimations,
 		characterSettings
 	} );
 	panel.onTab = syncPanelButtons;
