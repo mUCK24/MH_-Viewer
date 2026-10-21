@@ -441,6 +441,7 @@ export function buildPanel( el, viewer, { models, animations, onPickModel, onFil
 				slider( 'Vignette', { min: 0, max: 0.8, value: post.uniforms.vignette.value, onInput: ( v ) => post.uniforms.vignette.value = v } ),
 				slider( 'Film grain', { min: 0, max: 0.06, step: 0.001, value: post.uniforms.grain.value, format: ( v ) => v.toFixed( 3 ), onInput: ( v ) => post.uniforms.grain.value = v } ),
 				slider( 'Image saturation', { min: 0, max: 2, value: post.uniforms.saturation.value, onInput: ( v ) => post.uniforms.saturation.value = v } ),
+				slider( 'Image contrast', { min: 0.5, max: 1.6, value: post.uniforms.contrast.value, onInput: ( v ) => post.uniforms.contrast.value = v } ),
 				slider( 'Image hue', { min: - 180, max: 180, step: 1, value: Math.round( post.uniforms.hue.value * 180 / Math.PI ), format: ( v ) => v + '°', onInput: ( v ) => post.uniforms.hue.value = v * Math.PI / 180 } )
 			),
 

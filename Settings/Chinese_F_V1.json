@@ -1,0 +1,130 @@
+{
+	"version": 1,
+	"quality": "high",
+	"lighting": {
+		"preset": "portrait",
+		"rotation": -33,
+		"lightScale": 1,
+		"environment": 0.8,
+		"exposure": 1,
+		"toneMapping": "aces",
+		"shadowSoftness": 0.024,
+		"floorShadow": 0.29,
+		"backgroundTop": "#4b3b33",
+		"backgroundBottom": "#130e0c"
+	},
+	"character": {
+		"expression": "neutral",
+		"jawOpen": 0,
+		"turntableSpeed": -17,
+		"skinNormalStrength": 1.5
+	},
+	"skin": {
+		"normalBlur": [
+			0.84,
+			0.445,
+			0.252
+		],
+		"wrap": [
+			0.105,
+			0.04,
+			0.02
+		],
+		"scatterTint": [
+			1,
+			0.32,
+			0.18
+		],
+		"lobe0": 0.75,
+		"lobe1": 1.3,
+		"lobeMix": 0.87,
+		"specular": 0.48,
+		"backScatter": 0.66,
+		"backScatterColor": [
+			1,
+			0.22,
+			0.12
+		],
+		"enabled": 1,
+		"roughnessMul": 0.6242346862018758,
+		"roughnessBias": 0,
+		"albedoGain": 1.37,
+		"saturation": 0.82
+	},
+	"eyes": {
+		"irisDepth": 0.28,
+		"pupilScale": 1.42,
+		"irisBrightness": 1.66,
+		"scleraBrightness": 1.6,
+		"limbus": 0.42,
+		"irisConcavity": 0.64,
+		"corneaRoughness": 0.03,
+		"irisUVRadius": 0.152,
+		"pupilUVRadius": 0.043,
+		"refraction": 1,
+		"pupilColor": "#050403",
+		"irisColor": "#7b5751",
+		"irisTint": 0.7
+	},
+	"hair": {
+		"enabled": true,
+		"groom": "Hair S UpdoBuns",
+		"melanin": 0.96,
+		"redness": 0.26,
+		"density": 1,
+		"lod": true,
+		"followMorphs": false,
+		"color": "#190e09",
+		"tipColor": "#2b1910",
+		"tipBlend": 0.25,
+		"variation": 0.6,
+		"widthScale": 1,
+		"shine": 0.02
+	},
+	"brows": {
+		"enabled": false,
+		"groom": "Eyebrows M Thin",
+		"melanin": 0.9,
+		"redness": 0,
+		"density": 1,
+		"lod": false,
+		"followMorphs": true,
+		"color": "#20150e",
+		"tipColor": "#251810",
+		"tipBlend": 0.6,
+		"variation": 0.4,
+		"widthScale": 1,
+		"shine": 0.3
+	},
+	"post": {
+		"settings": {
+			"ao": "ssgi",
+			"contactShadows": true,
+			"bloom": true,
+			"dof": true,
+			"sharpen": true,
+			"grain": true,
+			"vignette": true
+		},
+		"uniforms": {
+			"bloomStrength": 0.06,
+			"vignette": 0.28,
+			"grain": 0.024,
+			"focalLength": 0.31,
+			"bokehScale": 3,
+			"sharpness": 0.25,
+			"saturation": 1,
+			"hue": 0
+		}
+	},
+	"animation": {
+		"clip": "Idle 2",
+		"speed": 1,
+		"crossfade": 0.4,
+		"loop": true,
+		"paused": false,
+		"faceIdle": true
+	},
+	"model": "Chinese_F_V1",
+	"savedAt": "2026-10-21T00:59:53.069Z"
+}

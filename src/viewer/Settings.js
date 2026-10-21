@@ -9,7 +9,7 @@ import { hairParams, browParams } from './hair/HairStrands.js';
  */
 export const SETTINGS_VERSION = 1;
 
-const POST_UNIFORMS = [ 'bloomStrength', 'vignette', 'grain', 'focalLength', 'bokehScale', 'sharpness', 'saturation', 'hue' ];
+const POST_UNIFORMS = [ 'bloomStrength', 'vignette', 'grain', 'focalLength', 'bokehScale', 'sharpness', 'saturation', 'hue', 'contrast' ];
 const GROOM_UNIFORMS = [ 'color', 'tipColor', 'tipBlend', 'variation', 'widthScale', 'shine' ];
 
 // uniform value <-> JSON (colours as sRGB hex, vectors as arrays)

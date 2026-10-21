@@ -19,7 +19,7 @@ import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
  *     ├─ GTAO  ─┐ (applied to indirect light only, like Unreal)
  *     └─ contact shadows (screen-space, key light) ─┐
  *   scene pass ◄────────────────────────────────────┘
- *     → [SSGI composite] → + bloom → TRAA → [DoF] → tone map → sharpen → saturation / hue → vignette + grain
+ *     → [SSGI composite] → + bloom → TRAA → [DoF] → tone map → sharpen → saturation / hue / contrast → vignette + grain
  */
 export class PostFX {
 
@@ -49,7 +49,8 @@ export class PostFX {
 			bokehScale: uniform( 3 ),
 			sharpness: uniform( 0.25 ),
 			saturation: uniform( 1 ), // 0 = greyscale, 1 = as rendered
-			hue: uniform( 0 ) // hue rotation of the whole image, radians
+			hue: uniform( 0 ), // hue rotation of the whole image, radians
+			contrast: uniform( 1 ) // 1 = as rendered, pivots around mid grey (display space)
 		};
 
 		this.pipeline = new THREE.RenderPipeline( renderer );
@@ -179,8 +180,9 @@ export class PostFX {
 		if ( s.sharpen ) ldr = sharpen( ldr, u.sharpness );
 
 		// grade: vignette + film grain, in display space
-		// grade: saturation and hue of the whole image (background included), then vignette + grain
+		// grade: saturation, hue and contrast of the whole image (background included), then vignette + grain
 		let final = hue( saturation( vec3( ldr.rgb ), u.saturation ), u.hue );
+		final = final.sub( 0.5 ).mul( u.contrast ).add( 0.5 ).max( 0 );
 		if ( s.vignette ) {
 
 			const d = screenUV.sub( 0.5 ).mul( vec2( 1.2, 1 ) ).length();

@@ -273,7 +273,10 @@ export function upgradeCharacter( root, { maxAnisotropy = 8 } = {} ) {
 
 		}
 		obj.userData.role = role;
-		obj.castShadow = role !== 'eyeOcclusion';
+		// eyelashes are too fine for the shadow map: their shadow only shows up as dark streaks on the
+		// eyes and lids
+		const isLash = /lash/i.test( `${src.name} ${obj.name}` );
+		obj.castShadow = role !== 'eyeOcclusion' && ! isLash;
 		obj.receiveShadow = true;
 		if ( role === 'eyeOcclusion' ) obj.renderOrder = 2;
 		if ( obj.isSkinnedMesh || obj.morphTargetInfluences ) obj.frustumCulled = false;
