@@ -40,8 +40,12 @@
 
 * Cost is overdraw in the pre-pass + lit pass; shadow casting adds ~0.1 ms.
 * CPU: hair update < 0.01 ms/frame; eyebrow blendshape update 0.4 ms in frames where weights
-  change; loading the bob 0.12 s, brows 0.35 s (triangle binding), shader compile ~0.5 s.
-* Memory: ≈ 48 bytes GPU per strand point → bob 91.3 MB, updo 96.5 MB, brows 0.5–0.75 MB.
+  change; loading the bob ~0.17 s, brows ~0.04 s, shader compile ~0.5 s.
+* Memory (WebGPU path): 12 bytes GPU per strand point → bob 23.3 MB (was 91.3 MB with per-vertex
+  attributes + index), updo ≈ 24.6 MB, brows < 0.2 MB + 0.1 MB deformation texture. No CPU copies
+  are kept; only the current character's grooms are downloaded (other files: a 1 KB header read).
+* A non-instanced, index-free draw (6 vertices per segment) was tried and doubled the close-up
+  cost (vertex shader without vertex reuse) — keep the instanced strip.
 
 ## Known limitations
 
@@ -52,11 +56,10 @@
 * Painted brows in the face textures stay under the strand brows.
 * Only one scalp groom + one facial groom per character at a time.
 
-## Open to-dos (proposed, not done)
+## Open to-dos
 
-1. Free the CPU copies of groom geometry after GPU upload (≈ −91 MB JS heap per long groom).
-2. Share one `.hair` file cache between the hair and brow layers and only fetch the current
-   character's grooms (≈ −50 MB, less download).
-3. Drop the strand index buffer (generate quads from `vertexIndex`) — ≈ −45 MB GPU per long groom.
-4. Spatial grid for the eyebrow root binding (0.35 s → a few tens of ms).
-5. Cheaper close-ups: keep hair out of the pre-pass or render it at reduced resolution.
+1. Cheaper close-ups: keep hair out of the pre-pass or render it at reduced resolution.
+2. Hair simulation / collision.
+
+Done: freeing CPU copies after upload, header-only groom discovery, storage-buffer strand data
+(no big index buffer), spatial grid for the eyebrow binding.

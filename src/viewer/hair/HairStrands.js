@@ -3,7 +3,8 @@ import { LightingModel } from 'three/webgpu';
 import {
 	attribute, vertexIndex, uniform, varying, vec3, vec4, float, cross, mix, max, smoothstep, hash,
 	modelWorldMatrix, modelWorldMatrixInverse, cameraViewMatrix, cameraPosition, positionViewDirection,
-	diffuseColor, screenCoordinate, interleavedGradientNoise, BRDF_Lambert, mx_noise_float, textureLoad, ivec2
+	diffuseColor, screenCoordinate, interleavedGradientNoise, BRDF_Lambert, mx_noise_float, textureLoad, ivec2,
+	storage, positionPrevious, unpackUnorm2x16, unpackSnorm4x8, select, uint, instanceIndex
 } from 'three/tsl';
 
 /**
@@ -112,72 +113,170 @@ export function parseHair( buffer ) {
 
 }
 
-/** Header only (target model, counts) without touching the payload. */
-export function peekHair( buffer ) {
+/** Header only (target model, counts); `buffer` may be just the first few hundred bytes. */
+export function readHairHeader( buffer ) {
 
-	const { count, points, target, maxWidth } = parseHair( buffer );
-	return { count, points, target, maxWidth };
+	const dv = new DataView( buffer );
+	if ( dv.byteLength < 52 || dv.getUint32( 0, true ) !== MAGIC ) throw new Error( 'Not a .hair file' );
+	const nameBytes = Math.min( dv.getUint32( 48, true ), dv.byteLength - 52 );
+	return {
+		count: dv.getUint32( 8, true ),
+		points: dv.getUint32( 12, true ),
+		maxWidth: dv.getFloat32( 40, true ),
+		target: new TextDecoder().decode( new Uint8Array( buffer, 52, nameBytes ) )
+	};
 
 }
 
-function buildGeometry( hair ) {
+// Headers of every groom in /Hair, shared by all layers. Only the first bytes of each file are
+// read (to know which model a groom belongs to); whole files are fetched only when loaded.
+const headerCache = new Map();
+
+function fetchHeader( entry ) {
+
+	if ( ! headerCache.has( entry.url ) ) {
+
+		headerCache.set( entry.url, ( async () => {
+
+			const res = await fetch( entry.url, { headers: { Range: 'bytes=0-511' } } );
+			if ( ! res.ok ) throw new Error( `${entry.fileName}: HTTP ${res.status}` );
+			// read at most 512 bytes even if the server ignores the Range header
+			const reader = res.body.getReader();
+			const chunks = [];
+			let n = 0;
+			while ( n < 512 ) {
+
+				const { done, value } = await reader.read();
+				if ( done ) break;
+				chunks.push( value );
+				n += value.length;
+
+			}
+
+			reader.cancel().catch( () => {} );
+			const head = new Uint8Array( n );
+			let o = 0;
+			for ( const c of chunks ) {
+
+				head.set( c, o );
+				o += c.length;
+
+			}
+
+			return readHairHeader( head.buffer );
+
+		} )() );
+
+	}
+
+	return headerCache.get( entry.url );
+
+}
+
+/**
+ * Strand data for the GPU.
+ *
+ * WebGPU: instanced, one instance per strand, no vertex attributes. Two read-only storage buffers
+ * hold one entry per strand *point* (12 bytes): [x | y << 16, z | t << 16] (unorm16, t = strand
+ * parameter) and the tangent + width as snorm8x4. A single strand's ribbon (2 vertices per point)
+ * is the shared, tiny index buffer, so the GPU still reuses each vertex for both triangles; the
+ * shader reads point = vertexIndex / 2 of strand instanceIndex. About 4x less memory than per-vertex
+ * attributes + a full index buffer, and LOD is just the instance count.
+ *
+ * WebGL 2 fallback (no storage buffers in vertex shaders): two vertices per point as attributes
+ * (`position` = uint16x4, `hairTan` = snorm8x4) and an index buffer.
+ */
+function buildGeometry( hair, useStorage ) {
 
 	const { count, points: P, min, max, positions, widths } = hair;
 	const size = max.map( ( v, c ) => v - min[ c ] );
-	const verts = count * P * 2;
-	const pos = new Uint16Array( verts * 4 );
-	const tan = new Int8Array( verts * 4 );
-	const index = new Uint32Array( count * ( P - 1 ) * 6 );
+	const nPoints = count * P;
+	const segments = count * ( P - 1 );
 
+	// per point: quantised position, strand parameter, snorm8 tangent, width (1..127)
 	const p = ( s, i, c ) => min[ c ] + positions[ ( s * P + i ) * 3 + c ] / 65535 * size[ c ];
-	let ii = 0;
-	for ( let s = 0; s < count; s ++ ) {
+	const point = ( s, i, out ) => {
 
-		const wq = Math.max( 1, Math.round( widths[ s ] / 65535 * 127 ) );
-		for ( let i = 0; i < P; i ++ ) {
+		const a = Math.max( 0, i - 1 ), b = Math.min( P - 1, i + 1 );
+		let tx = p( s, b, 0 ) - p( s, a, 0 ), ty = p( s, b, 1 ) - p( s, a, 1 ), tz = p( s, b, 2 ) - p( s, a, 2 );
+		const l = Math.hypot( tx, ty, tz ) || 1;
+		out.t = Math.round( i / ( P - 1 ) * 65535 );
+		out.tx = Math.round( tx / l * 127 ); out.ty = Math.round( ty / l * 127 ); out.tz = Math.round( tz / l * 127 );
+		out.w = Math.max( 1, Math.round( widths[ s ] / 65535 * 127 ) );
+		return out;
 
-			const a = Math.max( 0, i - 1 ), b = Math.min( P - 1, i + 1 );
-			let tx = p( s, b, 0 ) - p( s, a, 0 ), ty = p( s, b, 1 ) - p( s, a, 1 ), tz = p( s, b, 2 ) - p( s, a, 2 );
-			const l = Math.hypot( tx, ty, tz ) || 1;
-			tx /= l; ty /= l; tz /= l;
-			const t = Math.round( i / ( P - 1 ) * 65535 );
+	};
+
+	const g = useStorage ? new THREE.InstancedBufferGeometry() : new THREE.BufferGeometry();
+	const q = {};
+	let buffers = null;
+
+	if ( useStorage ) {
+
+		const pos = new Uint32Array( nPoints * 2 );
+		const tan = new Uint32Array( nPoints );
+		for ( let s = 0; s < count; s ++ ) for ( let i = 0; i < P; i ++ ) {
+
+			const k = s * P + i;
+			point( s, i, q );
+			pos[ k * 2 ] = ( positions[ k * 3 ] | ( positions[ k * 3 + 1 ] << 16 ) ) >>> 0;
+			pos[ k * 2 + 1 ] = ( positions[ k * 3 + 2 ] | ( q.t << 16 ) ) >>> 0;
+			tan[ k ] = ( ( q.tx & 255 ) | ( ( q.ty & 255 ) << 8 ) | ( ( q.tz & 255 ) << 16 ) | ( ( q.w & 255 ) << 24 ) ) >>> 0;
+
+		}
+
+		buffers = {
+			pos: new THREE.StorageBufferAttribute( pos, 2 ),
+			tan: new THREE.StorageBufferAttribute( tan, 1 )
+		};
+		// one strand's ribbon: vertex v = point * 2 + side
+		const strip = new ( 2 * P > 65535 ? Uint32Array : Uint16Array )( ( P - 1 ) * 6 );
+		for ( let i = 0; i < P - 1; i ++ ) strip.set( [ i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2 ], i * 6 );
+		g.setIndex( new THREE.BufferAttribute( strip, 1 ) );
+		g.instanceCount = count;
+
+	} else {
+
+		const pos = new Uint16Array( nPoints * 2 * 4 );
+		const tan = new Int8Array( nPoints * 2 * 4 );
+		const index = new Uint32Array( segments * 6 );
+		let ii = 0;
+		for ( let s = 0; s < count; s ++ ) for ( let i = 0; i < P; i ++ ) {
+
+			const k = s * P + i;
+			point( s, i, q );
 			for ( let side = 0; side < 2; side ++ ) {
 
-				const v = ( s * P + i ) * 2 + side;
-				pos[ v * 4 ] = positions[ ( s * P + i ) * 3 ];
-				pos[ v * 4 + 1 ] = positions[ ( s * P + i ) * 3 + 1 ];
-				pos[ v * 4 + 2 ] = positions[ ( s * P + i ) * 3 + 2 ];
-				pos[ v * 4 + 3 ] = t;
-				tan[ v * 4 ] = Math.round( tx * 127 );
-				tan[ v * 4 + 1 ] = Math.round( ty * 127 );
-				tan[ v * 4 + 2 ] = Math.round( tz * 127 );
-				tan[ v * 4 + 3 ] = side ? wq : - wq; // sign = ribbon side, magnitude = width
+				const v = k * 2 + side;
+				pos.set( [ positions[ k * 3 ], positions[ k * 3 + 1 ], positions[ k * 3 + 2 ], q.t ], v * 4 );
+				tan.set( [ q.tx, q.ty, q.tz, side ? q.w : - q.w ], v * 4 ); // sign = ribbon side
 
 			}
 
 			if ( i < P - 1 ) {
 
-				const v0 = ( s * P + i ) * 2;
-				index[ ii ++ ] = v0; index[ ii ++ ] = v0 + 1; index[ ii ++ ] = v0 + 2;
-				index[ ii ++ ] = v0 + 1; index[ ii ++ ] = v0 + 3; index[ ii ++ ] = v0 + 2;
+				const v0 = k * 2;
+				index.set( [ v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2 ], ii );
+				ii += 6;
 
 			}
 
 		}
 
+		// 'position' is the quantised strand point (0..1 in the groom bbox, w = strand parameter);
+		// the mesh matrix dequantises it. Keeping it as the real position attribute means the
+		// velocity pass (positionPrevious) tracks the strand centreline for TRAA.
+		g.setAttribute( 'position', new THREE.BufferAttribute( pos, 4, true ) );
+		g.setAttribute( 'hairTan', new THREE.BufferAttribute( tan, 4, true ) );
+		g.setIndex( new THREE.BufferAttribute( index, 1 ) );
+
 	}
 
-	const g = new THREE.BufferGeometry();
-	// 'position' is the quantised strand point (0..1 in the groom bbox, w = strand parameter);
-	// the mesh matrix dequantises it. Keeping it as the real position attribute means the
-	// velocity pass (positionPrevious) tracks the strand centreline for TRAA.
-	g.setAttribute( 'position', new THREE.BufferAttribute( pos, 4, true ) );
-	g.setAttribute( 'hairTan', new THREE.BufferAttribute( tan, 4, true ) );
-	g.setIndex( new THREE.BufferAttribute( index, 1 ) );
+	g.setDrawRange( 0, useStorage ? ( P - 1 ) * 6 : segments * 6 );
 	const margin = 0.01 / Math.min( ...size );
 	g.boundingBox = new THREE.Box3( new THREE.Vector3( 0, 0, 0 ), new THREE.Vector3( 1, 1, 1 ) ).expandByScalar( margin );
 	g.boundingSphere = g.boundingBox.getBoundingSphere( new THREE.Sphere() );
-	return g;
+	return { geometry: g, buffers };
 
 }
 
@@ -265,7 +364,7 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 	 * @param {THREE.DataTexture|null} deform per-strand root deformation (3 texels per strand:
 	 *   offset, rotation quaternion, rest root; file meters), or null for a rigid groom
 	 */
-	constructor( hair, params, deform = null ) {
+	constructor( hair, params, deform = null, buffers = null ) {
 
 		super( { side: THREE.DoubleSide, roughness: 0.45, metalness: 0 } );
 		this.isHairMaterial = true;
@@ -278,13 +377,29 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 		const invSize = vec3( ...size.map( ( v ) => 1 / v ) );
 		const centre = vec3( ...hair.centre.map( ( v, c ) => ( v - hair.min[ c ] ) / size[ c ] ) );
 
-		const hp = attribute( 'position', 'vec4' );
-		const ht = attribute( 'hairTan', 'vec4' );
+		let hp, ht, side, strandId;
+		if ( buffers ) {
+
+			// instance = strand, vertex = point * 2 + side (from the shared strip index)
+			strandId = instanceIndex;
+			const pointIndex = strandId.mul( P ).add( vertexIndex.div( 2 ) );
+			const words = storage( buffers.pos, 'uvec2', buffers.pos.count ).toReadOnly().element( pointIndex );
+			hp = vec4( unpackUnorm2x16( words.x ), unpackUnorm2x16( words.y ) );
+			ht = unpackSnorm4x8( storage( buffers.tan, 'uint', buffers.tan.count ).toReadOnly().element( pointIndex ) );
+			side = select( vertexIndex.mod( 2 ).equal( uint( 1 ) ), float( 1 ), float( - 1 ) );
+
+		} else {
+
+			hp = attribute( 'position', 'vec4' );
+			ht = attribute( 'hairTan', 'vec4' );
+			side = ht.w.sign();
+			strandId = vertexIndex.div( 2 * P );
+
+		}
+
 		let p = hp.xyz; // local = quantised bbox space; modelWorldMatrix includes the dequantisation
 		let tangentM = ht.xyz; // meters
-		const side = ht.w.sign();
 		const t = hp.w;
-		const strandId = vertexIndex.div( 2 * P );
 
 		if ( deform ) {
 
@@ -338,6 +453,8 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 		const N = varying( mix( ribbonN, volume, 0.75 ), 'vHairNormal' ).normalize();
 		this.normalNode = N;
 		this.strand = { T, N, rand };
+		// motion vectors: the strand centreline (the storage path has no 'position' attribute)
+		this.previousPositionNode = buffers ? p : null;
 
 		// ---- albedo: two-tone (root -> tip along the strand) with natural variation
 		const H = params;
@@ -365,6 +482,14 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 
 		// shadow map: same coverage, hashed in shadow-map space
 		this.maskShadowNode = coverage.greaterThan( interleavedGradientNoise( screenCoordinate.xy ) );
+
+	}
+
+	setupPosition( builder ) {
+
+		const position = super.setupPosition( builder );
+		if ( this.previousPositionNode && builder.needsPreviousData() ) positionPrevious.assign( this.previousPositionNode );
+		return position;
 
 	}
 
@@ -408,7 +533,6 @@ export class HairStrands {
 		this.mesh = null;
 		this.hair = null;
 		this.drawn = 0;
-		this._buffers = new Map();
 		this._bind = null;
 		this._face = null;
 		this._deform = null;
@@ -424,22 +548,30 @@ export class HairStrands {
 
 	}
 
+	/** Whole file, not kept (reloading the same groom is served from the HTTP cache). */
 	async _fetch( entry ) {
 
-		if ( ! this._buffers.has( entry.url ) ) {
+		const r = await fetch( entry.url );
+		if ( ! r.ok ) throw new Error( `${entry.fileName}: HTTP ${r.status}` );
+		return r.arrayBuffer();
 
-			this._buffers.set( entry.url, fetch( entry.url ).then( ( r ) => {
+	}
 
-				if ( ! r.ok ) throw new Error( `${entry.fileName}: HTTP ${r.status}` );
-				return r.arrayBuffer();
+	async _fetchHeaders() {
 
-			} ) );
+		await Promise.all( this.catalog.map( async ( e ) => {
 
-		}
+			try {
 
-		const buf = await this._buffers.get( entry.url );
-		entry.header ??= peekHair( buf );
-		return buf;
+				e.header ??= await fetchHeader( e );
+
+			} catch ( err ) {
+
+				console.warn( err );
+
+			}
+
+		} ) );
 
 	}
 
@@ -515,7 +647,7 @@ export class HairStrands {
 
 			}
 
-			await Promise.all( this.catalog.map( ( e ) => this._fetch( e ).catch( ( err ) => console.warn( err ) ) ) );
+			await this._fetchHeaders();
 			const list = this.available();
 			// prefer an authored groom over the procedural test groom
 			const pick = list.find( ( e ) => e.url === this.current?.url ) ?? list.find( ( e ) => ! /procedural/i.test( e.name ) ) ?? list[ 0 ];
@@ -543,9 +675,11 @@ export class HairStrands {
 
 		this.detach();
 		const deform = this.followMorphs && this._face ? this._bindToFace( hair, rootOf ) : null;
-		const geometry = buildGeometry( hair );
-		const material = new HairMaterial( hair, this.params, deform?.texture ?? null );
+		const useStorage = this.viewer.renderer?.backend?.isWebGPUBackend === true;
+		const { geometry, buffers } = buildGeometry( hair, useStorage );
+		const material = new HairMaterial( hair, this.params, deform?.texture ?? null, buffers );
 		const mesh = new THREE.Mesh( geometry, material );
+		if ( buffers ) freeAfterUpload( mesh, [ buffers.pos, buffers.tan ] );
 		mesh.name = this.kind === 'brows' ? 'BrowStrands' : 'HairStrands';
 		mesh.castShadow = true;
 		mesh.receiveShadow = true;
@@ -562,7 +696,8 @@ export class HairStrands {
 		mesh.visible = this.enabled;
 		mesh.updateMatrixWorld( true );
 		this.mesh = mesh;
-		this.hair = hair;
+		// keep only what LOD / stats / deformation need: the file payload is released
+		this.hair = { count: hair.count, points: hair.points, min: hair.min, max: hair.max, maxWidth: hair.maxWidth, target: hair.target, centre: hair.centre };
 		this._deform = deform;
 		this._syncCards();
 		this.current = entry;
@@ -604,14 +739,45 @@ export class HairStrands {
 
 		};
 
-		const tris = [];
+		// spatial grid (5 mm cells) of the candidate triangles, by their bounds
+		const CELL = 0.005;
+		const cell = ( x ) => Math.floor( x / CELL );
+		const grid = new Map();
+		const triBox = new THREE.Box3();
 		for ( let t = 0; t < triCount; t ++ ) {
 
 			setTri( t );
-			if ( box.containsPoint( tri.a ) || box.containsPoint( tri.b ) || box.containsPoint( tri.c ) ) tris.push( t );
+			if ( ! box.containsPoint( tri.a ) && ! box.containsPoint( tri.b ) && ! box.containsPoint( tri.c ) ) continue;
+			triBox.setFromPoints( [ tri.a, tri.b, tri.c ] );
+			for ( let x = cell( triBox.min.x ); x <= cell( triBox.max.x ); x ++ )
+				for ( let y = cell( triBox.min.y ); y <= cell( triBox.max.y ); y ++ )
+					for ( let z = cell( triBox.min.z ); z <= cell( triBox.max.z ); z ++ ) {
+
+						const key = `${x},${y},${z}`;
+						if ( ! grid.has( key ) ) grid.set( key, [] );
+						grid.get( key ).push( t );
+
+					}
 
 		}
 
+		// triangles in the cells within `rings` of a point (deduplicated)
+		const seen = new Set();
+		const nearby = ( p, rings ) => {
+
+			seen.clear();
+			const cx = cell( p.x ), cy = cell( p.y ), cz = cell( p.z );
+			for ( let x = cx - rings; x <= cx + rings; x ++ ) for ( let y = cy - rings; y <= cy + rings; y ++ ) for ( let z = cz - rings; z <= cz + rings; z ++ ) {
+
+				for ( const t of grid.get( `${x},${y},${z}` ) ?? [] ) seen.add( t );
+
+			}
+
+			return seen;
+
+		};
+
+		const allTris = [ ...new Set( [ ...grid.values() ].flat() ) ];
 		const closest = new THREE.Vector3(), bary = new THREE.Vector3(), r = new THREE.Vector3();
 		const binding = new Int32Array( hair.count * 3 );
 		const weights = new Float32Array( hair.count * 3 );
@@ -620,18 +786,26 @@ export class HairStrands {
 
 			r.set( rootOf( s, 0 ), rootOf( s, 1 ), rootOf( s, 2 ) );
 			let best = - 1, bestD = Infinity;
-			for ( const t of tris ) {
+			const test = ( candidates ) => {
 
-				setTri( t );
-				const d = tri.closestPointToPoint( r, closest ).distanceToSquared( r );
-				if ( d < bestD ) {
+				for ( const t of candidates ) {
 
-					bestD = d;
-					best = t;
+					setTri( t );
+					const d = tri.closestPointToPoint( r, closest ).distanceToSquared( r );
+					if ( d < bestD ) {
+
+						bestD = d;
+						best = t;
+
+					}
 
 				}
 
-			}
+			};
+
+			// a hit within one cell is exact for any triangle overlapping the 3x3x3 block
+			test( nearby( r, 1 ) );
+			if ( best < 0 || Math.sqrt( bestD ) > CELL ) test( allTris );
 
 			setTri( best );
 			tri.getBarycoord( tri.closestPointToPoint( r, closest ), bary );
@@ -823,11 +997,31 @@ export class HairStrands {
 		const f = Math.min( 1, fraction * this.density );
 		const hair = this.hair;
 		this.drawn = Math.max( 1, Math.round( hair.count * f ) );
-		this.mesh.geometry.setDrawRange( 0, this.drawn * ( hair.points - 1 ) * 6 );
+		const g = this.mesh.geometry;
+		if ( g.isInstancedBufferGeometry ) g.instanceCount = this.drawn;
+		else g.setDrawRange( 0, this.drawn * ( hair.points - 1 ) * 6 );
 		// fewer strands: wider strands keep the same total coverage (only LOD, not the density control)
 		this.params.lodWidth.value = 1 / fraction;
 
 	}
+
+}
+
+/**
+ * Drops the CPU copies of storage buffers once the GPU has them (WebGPU doesn't call
+ * BufferAttribute.onUploadCallback). Waits a few renders so every pass has bound them; the
+ * attribute keeps its type and count (pipelines created later only need those).
+ */
+function freeAfterUpload( mesh, attributes ) {
+
+	let renders = 0;
+	mesh.onAfterRender = () => {
+
+		if ( ++ renders < 4 ) return;
+		mesh.onAfterRender = () => {};
+		for ( const a of attributes ) a.array = new a.array.constructor( 0 );
+
+	};
 
 }
 

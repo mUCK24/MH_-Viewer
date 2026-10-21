@@ -56,9 +56,13 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
 * `.hair` files (format in `scripts/lib/hairfile.mjs`): fixed points per strand, uint16 positions
   in a bbox (meters, glTF axes, the target model's character space), per-strand width + root UV,
   strands shuffled so any prefix is a uniform subsample.
-* Geometry: 2 vertices per strand point. `position` = uint16x4 (quantised xyz + strand parameter
-  t; the mesh matrix dequantises, which keeps `positionPrevious`/velocity valid for TRAA),
-  `hairTan` = snorm8x4 (tangent + signed width = ribbon side). Indexed triangles.
+* GPU data (WebGPU): instanced, one instance per strand, no vertex attributes. Two read-only
+  storage buffers hold 12 bytes per strand point (unorm16 position + strand parameter t, snorm8
+  tangent + width); a shared index buffer for one strand's ribbon (2 vertices per point) keeps
+  vertex reuse, so the shader reads point `vertexIndex / 2` of strand `instanceIndex`. The mesh
+  matrix dequantises; `setupPosition` assigns `positionPrevious` from the centreline so TRAA motion
+  vectors stay right. CPU copies are dropped after upload. WebGL 2 fallback: per-vertex attributes
+  (`position` uint16x4, `hairTan` snorm8x4) + a full index buffer.
 * Vertex shader (`positionNode`): camera-facing ribbon in world space, min on-screen width
   0.9 px with coverage = real width / drawn width → alphaHash → TRAA. Same node is reused by the
   shadow pass (ribbons face the light); `maskShadowNode` hashes coverage into the shadow map.
@@ -70,13 +74,15 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
 * Attachment: the mesh is a child of the `head` bone with the bind-pose offset → follows the idle
   animation rigidly.
 * LOD: coverage-preserving — draws fewer, proportionally wider strands when strands are
-  sub-pixel (`lodBias` 1.5, floor 8%).
+  sub-pixel (`lodBias` 1.5, floor 8%); on WebGPU that's just the instance count.
 * Layers: `viewer.hair` is the scalp layer (params `hairParams`) and owns `viewer.hair.brows`
   (params `browParams`). Grooms whose name matches brow/lash/beard/mustache go to the facial layer.
   The scalp layer hides the model's own hair cards (`HairBlind`/`HairClip`-style meshes) while
   strands are shown.
+* Loading: only the first 512 bytes of each `.hair` file are read to learn its target model;
+  whole files are fetched (and not kept) only for the current character's grooms.
 * Eyebrows follow blendshapes: on load every root is bound to the closest head-mesh triangle
-  (barycentric). When `morphTargetInfluences` change, the bound vertices' morph deltas are summed on
+  (barycentric, via a 5 mm spatial grid). When `morphTargetInfluences` change, the bound vertices' morph deltas are summed on
   the CPU, and per strand an offset + the triangle frame's rotation quaternion + rest root go into
   an RGBA32F `DataTexture` (3 texels/strand) that the vertex shader reads with `textureLoad`.
 
