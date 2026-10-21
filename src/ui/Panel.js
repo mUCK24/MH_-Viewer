@@ -2,7 +2,7 @@ import { LIGHT_PRESETS } from '../viewer/Studio.js';
 import { QUALITY, TONE_MAPPINGS } from '../viewer/Viewer.js';
 import { EXPRESSIONS } from '../viewer/Character.js';
 import { skinParams, skinInfo } from '../viewer/materials/SkinMaterial.js';
-import { hairParams, browParams } from '../viewer/hair/HairStrands.js';
+import { hairParams, browParams, beardParams } from '../viewer/hair/HairStrands.js';
 import { eyeParams } from '../viewer/materials/EyeMaterial.js';
 
 const h = ( tag, attrs = {}, ...children ) => {
@@ -300,6 +300,7 @@ export function buildPanel( el, viewer, { models, animations, onPickModel, onFil
 
 	const hairSection = () => groomSection( 'Hair', hair, hairParams, { scalp: true } );
 	const browSection = () => groomSection( 'Eyebrows', hair.brows, browParams );
+	const beardSection = () => groomSection( 'Beard', hair.beard, beardParams );
 
 	// ---- per-character settings (save / reset / export / import) ---------------------
 	const settingsFile = h( 'input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
@@ -431,6 +432,7 @@ export function buildPanel( el, viewer, { models, animations, onPickModel, onFil
 
 			hairSection(),
 			browSection(),
+			beardSection(),
 
 			section( 'Post processing',
 				postRows.ao = select( 'Indirect', { options: { off: 'Off', gtao: 'GTAO (ambient occlusion)', ssgi: 'SSGI (bounce light)' }, value: post.settings.ao, onChange: ( v ) => post.set( 'ao', v ) } ),

@@ -2,3 +2,5 @@ node_modules
 dist
 *.ucurves
 *.local
+# 325 MB (8K PNG textures): over GitHub's 100 MB file limit, copied by hand
+Models/Stephane.glb

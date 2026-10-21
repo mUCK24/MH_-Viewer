@@ -348,8 +348,10 @@ function fitToScalp( head, mpu ) {
 	}
 
 	const headH = top - bottom;
+	// the whole head surface: scalp hair, eyebrows and beards (chin, jaw, upper lip) all fit against it;
+	// the neck bottom (under the jaw line) is left out so long hair can't snap onto the collar
 	const scalpIdx = [];
-	for ( let i = 0; i < hp.length / 3; i ++ ) if ( hp[ i * 3 + 1 ] > top - headH * 0.45 ) scalpIdx.push( i );
+	for ( let i = 0; i < hp.length / 3; i ++ ) if ( hp[ i * 3 + 1 ] > bottom + headH * 0.12 ) scalpIdx.push( i );
 	const scalp = new Float32Array( scalpIdx.length * 3 );
 	scalpIdx.forEach( ( vi, k ) => scalp.set( hp.subarray( vi * 3, vi * 3 + 3 ), k * 3 ) );
 	const grid = new PointGrid( scalp, 0.01 );

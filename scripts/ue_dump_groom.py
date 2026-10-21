@@ -14,6 +14,10 @@ Run headless (no project changes, the plugin is only enabled for this session):
     -unattended -nullrhi -nosplash -nop4 -nosound ^
     -GroomDumpAsset=/Game/MetaHumans/Pia/Grooms/Hair_M_BobStraight -GroomDumpOut=O:/tmp/Hair.ucurves -GroomDumpPoints=24
 
+  Several grooms in one run: -GroomDumpAsset=/Game/A/Hair:24,/Game/A/Eyebrows:8 and
+  -GroomDumpOut=<folder>; each is written to <folder>/<asset name>.ucurves (":points" per asset
+  overrides -GroomDumpPoints).
+
   The -ini override stops the plugin's start-up pip install (it would download PyTorch, ~2.5 GB,
   into <Project>/Intermediate/PipInstall); this script needs none of those packages.
   From Git Bash, set MSYS_NO_PATHCONV=1 or /Game/... is rewritten into a Windows path.
@@ -28,6 +32,7 @@ Output (little endian):
   float32  ao[strandCount * pointsPerStrand]               (only when hasAO)
 """
 
+import os
 import struct
 import sys
 
@@ -42,9 +47,13 @@ def arg( name, default ):
 	return default
 
 
-ASSET = arg( 'GroomDumpAsset', '/Game/MetaHumans/Pia/Grooms/Hair_M_BobStraight' )
-OUT = arg( 'GroomDumpOut', 'groom.ucurves' )
-POINTS = int( arg( 'GroomDumpPoints', '24' ) )
+ASSETS = arg( 'GroomDumpAsset', '/Game/MetaHumans/Pia/Grooms/Hair_M_BobStraight' ).split( ',' )
+OUT_ARG = arg( 'GroomDumpOut', 'groom.ucurves' )
+DEFAULT_POINTS = int( arg( 'GroomDumpPoints', '24' ) )
+
+# the asset being dumped (the controller callbacks read these)
+OUT = OUT_ARG
+POINTS = DEFAULT_POINTS
 
 
 class GroomDumper:
@@ -113,6 +122,12 @@ else:
 
 	controller = GroomDumpController()
 
-unreal.log( f'[GroomDump] dumping {ASSET} -> {OUT}' )
-path = ASSET if '.' in ASSET.split( '/' )[ -1 ] else ASSET + '.' + ASSET.split( '/' )[ -1 ]
-unreal.SystemLibrary.execute_console_command( None, f'HairCardSolver.CacheGroom {path}' )
+for spec in ASSETS:
+
+	asset, _, points = spec.strip().partition( ':' )
+	POINTS = int( points ) if points else DEFAULT_POINTS
+	name = asset.split( '/' )[ -1 ].split( '.' )[ 0 ]
+	OUT = os.path.join( OUT_ARG, name + '.ucurves' ) if len( ASSETS ) > 1 else OUT_ARG
+	unreal.log( f'[GroomDump] dumping {asset} -> {OUT}' )
+	path = asset if '.' in asset.split( '/' )[ -1 ] else asset + '.' + name
+	unreal.SystemLibrary.execute_console_command( None, f'HairCardSolver.CacheGroom {path}' )

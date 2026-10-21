@@ -36,11 +36,16 @@ plugin is enabled for that run only).
   `C:/Program Files/Git/Game/...`.
 * Takes about a minute (most of it editor start-up). Look for `[GroomDump] ... N strands` in the log
   (`-abslog=<file>` helps).
-* Use `-GroomDumpPoints=24` for scalp hair, `8` for eyebrows (they're ~5 mm long).
+* Use `-GroomDumpPoints=24` for scalp hair, `16` for beards, `8` for eyebrows (they're ~5 mm long).
+* Several grooms in one editor run: `-GroomDumpAsset=/Game/A/Hair:24,/Game/A/Goatee:16,/Game/A/Brows:8`
+  with `-GroomDumpOut=<folder>` (each lands in `<folder>/<asset name>.ucurves`).
 * Groom assets used so far (in the original MHC project): `/Game/MetaHumans/Pia/Grooms/Hair_M_BobStraight`,
   `/Game/MetaHumans/Pia/Grooms/Eyebrows_L_Shaded`, `/Game/MetaHumans/Groom/Hair_S_UpdoBuns`,
-  `/Game/MetaHumans/Groom/Eyebrows_M_Thin`. The intermediate `.ucurves` files are not in the repo
-  (re-export if needed).
+  `/Game/MetaHumans/Groom/Eyebrows_M_Thin`; and in `O:\Projects\AS_MH` (UE 5.8, note the
+  `Metahumans` spelling): `/Game/Metahumans/Stephane/Grooms/Hair_S_Messy`, `.../Goatee_L_Wavy`,
+  `.../Eyebrows_M_Dense`. AS_MH holds many more characters (Arab_M_*, Students, Concierge, …) with
+  their own `Grooms` folders. The intermediate `.ucurves` files are not in the repo (re-export if
+  needed).
 
 ## 2. Converting to `.hair`
 
@@ -72,7 +77,13 @@ node scripts/groom2hair.mjs Hair_M_BobStraight.ucurves --fit Models/Pia.glb --al
 node scripts/groom2hair.mjs Eyebrows_L_Shaded.ucurves --fit Models/Pia.glb --align-only --points 8 -o Hair/Eyebrows_L_Shaded.hair
 node scripts/groom2hair.mjs Hair_S_UpdoBuns.ucurves --fit Models/Chinese_F_V1.glb -o Hair/Hair_S_UpdoBuns.hair
 node scripts/groom2hair.mjs Eyebrows_M_Thin.ucurves --fit Models/Chinese_F_V1.glb --points 8 -o Hair/Eyebrows_M_Thin.hair
+node scripts/groom2hair.mjs Hair_S_Messy.ucurves --fit Models/Stephane.glb --align-only --points 24 -o Hair/Hair_S_Messy.hair
+node scripts/groom2hair.mjs Goatee_L_Wavy.ucurves --fit Models/Stephane.glb --align-only --points 16 -o Hair/Goatee_L_Wavy.hair
+node scripts/groom2hair.mjs Eyebrows_M_Dense.ucurves --fit Models/Stephane.glb --align-only --points 8 -o Hair/Eyebrows_M_Dense.hair
 ```
+
+The fit matches roots against the whole head mesh except the bottom of the neck (earlier versions
+used only the upper 45 %, which missed chins and beards).
 
 ## 3. Procedural test groom
 

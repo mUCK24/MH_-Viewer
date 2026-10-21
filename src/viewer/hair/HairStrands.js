@@ -56,6 +56,8 @@ function groomParams( { color, tipColor, tipBlend, variation, shine } ) {
 export const hairParams = groomParams( { color: '#2c1d13', tipColor: '#47301f', tipBlend: 0.45, variation: 0.6, shine: 0.5 } );
 // eyebrows: darker than the hair, nearly uniform along their short length, less shiny
 export const browParams = groomParams( { color: '#1b120c', tipColor: '#24180f', tipBlend: 0.6, variation: 0.4, shine: 0.3 } );
+// beards / moustaches: like the brows, a little lighter towards the tips
+export const beardParams = groomParams( { color: '#221710', tipColor: '#2f2015', tipBlend: 0.5, variation: 0.5, shine: 0.35 } );
 
 // Natural hair colours by melanin (eumelanin: platinum -> black) and redness (pheomelanin:
 // the same lightness shifted to strawberry / copper / auburn). sRGB stops, interpolated in linear.
@@ -505,11 +507,20 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 
 const norm = ( s ) => String( s ?? '' ).toLowerCase().replace( /[^a-z0-9]/g, '' );
 
-const FACIAL = /brow|lash|beard|mustache|moustache/i;
+// which layer a groom file belongs to, by name
+const BEARD = /beard|goatee|mustache|moustache|stubble|sideburn/i;
+const BROWS = /brow|lash/i;
+const kindOf = ( name ) => BEARD.test( name ) ? 'beard' : BROWS.test( name ) ? 'brows' : 'hair';
+
+const LAYER_DEFAULTS = {
+	hair: { melanin: 0.8, tipLighten: 0.12, name: 'HairStrands' },
+	brows: { melanin: 0.9, tipLighten: 0.04, name: 'BrowStrands' },
+	beard: { melanin: 0.85, tipLighten: 0.08, name: 'BeardStrands' }
+};
 
 /**
- * One groom layer on the current character. The default instance is the scalp hair; it owns a
- * second layer (`brows`) for facial grooms whose roots follow the face's blendshapes.
+ * One groom layer on the current character. The default instance is the scalp hair; it owns the
+ * facial layers `brows` and `beard`, whose roots follow the face's blendshapes.
  */
 export class HairStrands {
 
@@ -521,12 +532,13 @@ export class HairStrands {
 		this.catalog = []; // { url, name, fileName, header? }
 		this.enabled = true;
 		this.density = 1;
-		const brows = kind === 'brows';
-		this.melanin = brows ? 0.9 : 0.8; // the default colours sit at these melanin values, redness 0
+		const facial = kind !== 'hair';
+		const defaults = LAYER_DEFAULTS[ kind ];
+		this.melanin = defaults.melanin; // the default colours sit at these melanin values, redness 0
 		this.redness = 0;
-		this.tipLighten = brows ? 0.04 : 0.12;
-		this.lod = ! brows; // tiny facial grooms look patchy when decimated
-		this.followMorphs = brows; // roots follow the head mesh blendshapes
+		this.tipLighten = defaults.tipLighten;
+		this.lod = ! facial; // small facial grooms look patchy when decimated
+		this.followMorphs = facial; // roots follow the head mesh blendshapes
 		this.lodFloor = 0.08; // never fewer than 8% of the strands
 		this.lodBias = 1.5; // > 1 keeps more (finer) strands than the pure coverage match
 		this.current = null; // catalog entry
@@ -536,15 +548,17 @@ export class HairStrands {
 		this._bind = null;
 		this._face = null;
 		this._deform = null;
-		this.brows = brows ? null : new HairStrands( viewer, { kind: 'brows', params: browParams } );
-		if ( brows ) this.setMelanin( this.melanin, this.redness );
+		this.brows = facial ? null : new HairStrands( viewer, { kind: 'brows', params: browParams } );
+		this.beard = facial ? null : new HairStrands( viewer, { kind: 'beard', params: beardParams } );
+		this.facialLayers = facial ? [] : [ this.brows, this.beard ];
+		if ( facial ) this.setMelanin( this.melanin, this.redness );
 
 	}
 
 	setCatalog( entries ) {
 
 		this.catalog = entries;
-		this.brows?.setCatalog( entries );
+		for ( const layer of this.facialLayers ) layer.setCatalog( entries );
 
 	}
 
@@ -579,8 +593,7 @@ export class HairStrands {
 	available() {
 
 		const model = norm( this.modelName );
-		const facial = this.kind === 'brows';
-		return this.catalog.filter( ( e ) => e.header && FACIAL.test( e.name ) === facial && ( ! e.header.target || norm( e.header.target ) === model ) );
+		return this.catalog.filter( ( e ) => e.header && kindOf( e.name ) === this.kind && ( ! e.header.target || norm( e.header.target ) === model ) );
 
 	}
 
@@ -591,7 +604,7 @@ export class HairStrands {
 	 */
 	async bindCharacter( character, modelName ) {
 
-		const browsReady = this.brows?.bindCharacter( character, modelName );
+		const facialReady = Promise.all( this.facialLayers.map( ( layer ) => layer.bindCharacter( character, modelName ) ) );
 		this.detach();
 		this.modelName = modelName;
 		// the character's own card version of this groom (e.g. MetaHuman "HairBlind" / "HairClip"
@@ -608,7 +621,14 @@ export class HairStrands {
 
 			}
 
-			if ( /lash|brow|beard|mustache|moustache|fuzz|peach/i.test( names ) ) return;
+			if ( this.kind === 'beard' ) {
+
+				if ( BEARD.test( names ) ) this.cards.push( o );
+				return;
+
+			}
+
+			if ( /lash|brow|fuzz|peach/i.test( names ) || BEARD.test( names ) ) return;
 			if ( /(^|[^a-z])hair/i.test( `${o.name} ${o.parent?.name ?? ''}` ) || o.userData.role === 'hairCard' ) this.cards.push( o );
 
 		} );
@@ -626,7 +646,7 @@ export class HairStrands {
 			this._bind = { head, offset };
 
 			// facial grooms: the morphing head mesh and its bind transform into file space
-			if ( this.kind === 'brows' ) {
+			if ( this.kind !== 'hair' ) {
 
 				let face = null;
 				character.root.traverse( ( o ) => {
@@ -655,7 +675,7 @@ export class HairStrands {
 
 		}
 
-		await browsReady;
+		await facialReady;
 
 	}
 
@@ -669,7 +689,7 @@ export class HairStrands {
 		// (down for scalp hair, back into the head for facial hair)
 		const c = [ 0, 0, 0 ];
 		for ( let s = 0; s < hair.count; s ++ ) for ( let k = 0; k < 3; k ++ ) c[ k ] += rootOf( s, k ) / hair.count;
-		if ( this.kind === 'brows' ) c[ 2 ] -= 0.06;
+		if ( this.kind !== 'hair' ) c[ 2 ] -= 0.06;
 		else c[ 1 ] -= 0.04;
 		hair.centre = c;
 
@@ -680,7 +700,7 @@ export class HairStrands {
 		const material = new HairMaterial( hair, this.params, deform?.texture ?? null, buffers );
 		const mesh = new THREE.Mesh( geometry, material );
 		if ( buffers ) freeAfterUpload( mesh, [ buffers.pos, buffers.tan ] );
-		mesh.name = this.kind === 'brows' ? 'BrowStrands' : 'HairStrands';
+		mesh.name = LAYER_DEFAULTS[ this.kind ].name;
 		mesh.castShadow = true;
 		mesh.receiveShadow = true;
 		mesh.frustumCulled = true;
@@ -973,7 +993,7 @@ export class HairStrands {
 	/** Per-frame: main-camera uniforms, strand LOD and facial deformation. */
 	update( camera, renderer ) {
 
-		this.brows?.update( camera, renderer );
+		for ( const layer of this.facialLayers ) layer.update( camera, renderer );
 		const h = renderer.getDrawingBufferSize( _size ).y || 1;
 		const pixelSize = 2 * Math.tan( camera.fov * Math.PI / 360 ) / h; // world size of a pixel at 1 m
 		frameParams.pixelSize.value = pixelSize;

@@ -25,11 +25,15 @@ quality with **three.js r186 (WebGPURenderer + TSL node shaders)** and **Vite**:
 
 Characters in `Models/` (all MetaHuman exports, cm units, Unreal skeleton):
 
-| Model | Hair | Eyebrows |
-| --- | --- | --- |
-| `Pia.glb` | `Hair/Hair_M_BobStraight.hair` (84,913 strands) | `Hair/Eyebrows_L_Shaded.hair` (1,915) |
-| `Chinese_F_V1.glb` | `Hair/Hair_S_UpdoBuns.hair` (89,680) — replaces the model's own `HairBlind`/`HairClip` cards | `Hair/Eyebrows_M_Thin.hair` (1,354) |
-| `Firefighter_M.glb` | none (wears a helmet) | none |
+| Model | Hair | Eyebrows | Beard |
+| --- | --- | --- | --- |
+| `Pia.glb` | `Hair/Hair_M_BobStraight.hair` (84,913 strands) | `Hair/Eyebrows_L_Shaded.hair` (1,915) | — |
+| `Chinese_F_V1.glb` | `Hair/Hair_S_UpdoBuns.hair` (89,680) — replaces the model's own `HairBlind`/`HairClip` cards | `Hair/Eyebrows_M_Thin.hair` (1,354) | — |
+| `Stephane.glb` | `Hair/Hair_S_Messy.hair` (64,445) | `Hair/Eyebrows_M_Dense.hair` (3,074) | `Hair/Goatee_L_Wavy.hair` (7,626) |
+| `Firefighter_M.glb` | none (wears a helmet) | none | — |
+
+`Stephane.glb` (325 MB: 8K PNG normal/SRMF maps) is too big for GitHub's 100 MB file limit and is
+not in the repo — copy it into `Models/` by hand (or shrink its textures first).
 
 Each `.hair` file records which model it belongs to, so grooms only appear on their character.
 
