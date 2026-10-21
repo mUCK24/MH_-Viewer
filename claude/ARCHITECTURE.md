@@ -35,6 +35,14 @@ in the project uses alpha blending for hair.
 | skin | skin, head, face, body… | `SkinMaterial` |
 | surface | anything else | MeshPhysical with fabric sheen |
 
+Skinning has no 4-influence limit (`src/viewer/skinning/MultiInfluenceSkinning.js`): meshes with
+extra glTF joint/weight sets (JOINTS_1.., WEIGHTS_1..) get every set packed into two interleaved
+buffers (`skinIndexN*` / `skinWeightN*`, the original weights restored and renormalised), and a
+patched `NodeMaterial.setupPosition` skins them with all influences (position, normal, tangent,
+previous-frame position for TRAA). Meshes using ≤ 4 influences stay on three's skinning; CPU
+helpers (bounds, `getVertexPosition`) still use the first 4. Chinese F V1 uses up to 12 influences,
+Firefighter M 8, Pia's file only has 4.
+
 Then `normalizeUnits()` scales cm/mm exports to meters (root scale `unitScale`, 0.01 for MetaHumans),
 bones are indexed (`head`, `neck_01`…), morph targets are indexed by short name
 (`CTRL_expressions_browRaiseInL` → `browRaiseInL`).

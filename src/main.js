@@ -73,7 +73,7 @@ viewer.on( 'loaded', ( { name, stats } ) => {
 	const fmt = ( n ) => n >= 1000 ? ( n / 1000 ).toFixed( 1 ) + 'k' : String( n );
 	$( 'stats' ).innerHTML = [
 		[ fmt( stats.triangles ), 'tris' ], [ fmt( stats.vertices ), 'verts' ], [ stats.materials, 'materials' ],
-		[ stats.textures, 'textures' ], [ stats.bones, 'bones' ], [ stats.morphs, 'morphs' ]
+		[ stats.textures, 'textures' ], [ stats.bones, 'bones' ], [ stats.influences, 'influences' ], [ stats.morphs, 'morphs' ]
 	].map( ( [ v, l ] ) => `<span><b>${v}</b> ${l}</span>` ).join( '' );
 	document.querySelectorAll( '[data-shot]' ).forEach( ( b ) => b.classList.toggle( 'active', b.dataset.shot === 'body' ) );
 	panel?.render();
@@ -103,8 +103,13 @@ async function storedSettings( key ) {
 		try {
 
 			const r = await fetch( `/__settings?file=${encodeURIComponent( key )}.json` );
-			if ( r.ok ) settingsFiles[ key ] = await r.json();
-			else if ( r.status === 404 ) delete settingsFiles[ key ];
+			if ( r.ok ) {
+
+				const data = await r.json();
+				if ( data ) settingsFiles[ key ] = data;
+				else delete settingsFiles[ key ];
+
+			}
 
 		} catch {}
 

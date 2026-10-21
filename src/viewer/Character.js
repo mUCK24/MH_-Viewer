@@ -6,6 +6,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { upgradeCharacter } from './materials/CharacterMaterials.js';
 import { DEFAULTS } from './defaults.js';
 import { retargetClip } from './Retarget.js';
+import { prepareMultiInfluence, installMultiInfluenceSkinning } from './skinning/MultiInfluenceSkinning.js';
+
+installMultiInfluenceSkinning();
 
 /**
  * Expression presets. Keys are matched as suffixes against morph target names, so they
@@ -63,6 +66,14 @@ export class Character {
 		const root = gltf.scene;
 		root.name = 'Character';
 		root.updateMatrixWorld( true );
+
+		// every bone influence the export carries, not just the first four
+		this.maxInfluences = 0;
+		root.traverse( ( o ) => {
+
+			if ( o.isSkinnedMesh ) this.maxInfluences = Math.max( this.maxInfluences, prepareMultiInfluence( o ) * 4 );
+
+		} );
 
 		const summary = upgradeCharacter( root, { maxAnisotropy: this.renderer.getMaxAnisotropy?.() ?? 8 } );
 
@@ -292,6 +303,7 @@ export class Character {
 			textures: textures.size,
 			morphs: this.morphIndex.size,
 			bones: this.root.getObjectByProperty( 'isSkinnedMesh', true )?.skeleton.bones.length ?? 0,
+			influences: this.maxInfluences,
 			roles: summary.byRole
 		};
 

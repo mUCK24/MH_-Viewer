@@ -32,12 +32,8 @@ function settingsWriter() {
 					try {
 
 						const file = path.join( dir, fileName( new URL( req.url, 'http://x' ).searchParams.get( 'file' ) ) );
-						if ( ! fs.existsSync( file ) ) {
-
-							res.statusCode = 404;
-							return res.end( 'null' );
-
-						}
+						// no saved settings is a normal answer, not an error
+						if ( ! fs.existsSync( file ) ) return res.end( 'null' );
 
 						return res.end( fs.readFileSync( file ) );
 

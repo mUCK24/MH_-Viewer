@@ -27,6 +27,10 @@
   "Image saturation" / "Image hue" to avoid the clash with Skin → Saturation.
 * The loader overlay sometimes stays visible in screenshots of the throttled pane (its hide is a
   `setTimeout`); wait for `#loader.hide`, then pump frames.
+* **Bone influences**: the viewer skins with every influence in the file, but Pia.glb was exported
+  from Blender with the default 4-influence limit (one JOINTS/WEIGHTS set), so that data is gone.
+  Re-export with *Include All Bone Influences* (Blender glTF exporter, Data → Armature/Skinning) to
+  get the rest. With the limit, Chinese F V1's clothes were off by up to 15 mm in the idle pose.
 * MetaHuman faces are animated by **morph targets only** (251 on Pia, 242 on Chinese F V1), there
   are no facial bones in these exports. The FBX idle clips are body-only.
 
