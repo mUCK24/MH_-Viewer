@@ -91,7 +91,7 @@ const section = ( title, ...rows ) => h( 'section', {}, h( 'h3', {}, title ), ..
 
 const fmtTime = ( t ) => t.toFixed( 1 ) + 's';
 
-export function buildPanel( el, viewer, { models, animations, onPickModel, onFile } ) {
+export function buildPanel( el, viewer, { models, animations, onPickModel, onFile, characterSettings } ) {
 
 	const post = viewer.post;
 	const ch = viewer.character;
@@ -185,7 +185,8 @@ export function buildPanel( el, viewer, { models, animations, onPickModel, onFil
 				toggle( 'Loop', { value: ch.loop ?? true, onChange: ( v ) => ch.setLoop( v ) } ),
 				toggle( 'Face idle', { value: ch.alive, onChange: ( v ) => ch.alive = v } ),
 				h( 'p', { class: 'hint' }, 'Face idle adds blinks, eye saccades and breathing on top of any clip.' )
-			)
+			),
+			settingsSection()
 		];
 
 	};
@@ -300,6 +301,52 @@ export function buildPanel( el, viewer, { models, animations, onPickModel, onFil
 	const hairSection = () => groomSection( 'Hair', hair, hairParams, { scalp: true } );
 	const browSection = () => groomSection( 'Eyebrows', hair.brows, browParams );
 
+	// ---- per-character settings (save / reset / export / import) ---------------------
+	const settingsFile = h( 'input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
+
+		const file = settingsFile.files[ 0 ];
+		settingsFile.value = '';
+		if ( ! file ) return;
+		try {
+
+			await characterSettings.importFile( file );
+
+		} catch ( e ) {
+
+			console.error( e );
+			alert( `Could not import ${file.name}: ${e.message}` );
+
+		}
+
+		render();
+
+	} } );
+
+	const settingsSection = () => {
+
+		if ( ! characterSettings?.name ) return null;
+		const busy = ( fn ) => async ( e ) => {
+
+			e.currentTarget.disabled = true;
+			await fn();
+			render();
+
+		};
+
+		return section( 'Character settings',
+			h( 'p', { class: 'hint' }, `Every look and animation setting below, saved for ${characterSettings.name} and applied whenever it loads.` ),
+			h( 'div', { class: 'chips' },
+				h( 'button', { onclick: busy( () => characterSettings.save() ) }, 'Save' ),
+				h( 'button', { onclick: busy( () => characterSettings.reset() ) }, 'Reset' ),
+				h( 'button', { onclick: () => characterSettings.exportFile() }, 'Export' ),
+				h( 'button', { onclick: () => settingsFile.click() }, 'Import' )
+			),
+			settingsFile,
+			h( 'p', { class: 'hint' }, characterSettings.status )
+		);
+
+	};
+
 	// ---- Look tab ------------------------------------------------------------------
 	let irisTintRow;
 	const renderLook = () => {
@@ -315,6 +362,8 @@ export function buildPanel( el, viewer, { models, animations, onPickModel, onFil
 				h( 'p', { class: 'hint' }, 'Or drag & drop a file anywhere.' )
 			),
 
+			settingsSection(),
+
 			section( 'Lighting',
 				chips( Object.entries( LIGHT_PRESETS ).map( ( [ k, p ] ) => [ k, p.label ] ), { value: studio.presetKey, onPick: async ( k ) => {
 
@@ -323,7 +372,7 @@ export function buildPanel( el, viewer, { models, animations, onPickModel, onFil
 
 				} } ),
 				slider( 'Rotation', { min: - 180, max: 180, step: 1, value: studio.rotation, format: ( v ) => v + '°', onInput: ( v ) => studio.setRotation( v ) } ),
-				slider( 'Light', { min: 0, max: 2.5, value: 1, onInput: ( v ) => studio.setLightScale( v ) } ),
+				slider( 'Light', { min: 0, max: 2.5, value: studio.lightScale, onInput: ( v ) => studio.setLightScale( v ) } ),
 				slider( 'Environment', { min: 0, max: 3, value: viewer.scene.environmentIntensity, onInput: ( v ) => viewer.scene.environmentIntensity = v } ),
 				slider( 'Exposure', { min: 0.2, max: 3, value: viewer.renderer.toneMappingExposure, onInput: ( v ) => viewer.renderer.toneMappingExposure = v } ),
 				select( 'Tone map', { options: Object.fromEntries( Object.entries( TONE_MAPPINGS ).map( ( [ k, v ] ) => [ k, v.label ] ) ), value: viewer.toneMappingKey, onChange: ( k ) => viewer.setToneMapping( k ) } ),
@@ -334,8 +383,8 @@ export function buildPanel( el, viewer, { models, animations, onPickModel, onFil
 
 			section( 'Character',
 				ch.morphIndex.size ? h( 'div', { class: 'row' }, h( 'label', {}, 'Expression' ),
-					chips( Object.keys( EXPRESSIONS ).map( ( k ) => [ k, k[ 0 ].toUpperCase() + k.slice( 1 ) ] ), { value: 'neutral', onPick: ( k ) => ch.setExpression( k ) } ) ) : null,
-				ch.morphIndex.size ? slider( 'Jaw open', { min: 0, max: 1, value: 0, onInput: ( v ) => ch.setMorph( 'jawOpen', v ) } ) : null,
+					chips( Object.keys( EXPRESSIONS ).map( ( k ) => [ k, k[ 0 ].toUpperCase() + k.slice( 1 ) ] ), { value: ch.expressionName ?? 'neutral', onPick: ( k ) => ch.setExpression( k ) } ) ) : null,
+				ch.morphIndex.size ? slider( 'Jaw open', { min: 0, max: 1, value: ch.expressionTarget?.jawOpen ?? 0, onInput: ( v ) => ch.setMorph( 'jawOpen', v ) } ) : null,
 				slider( 'Turntable', { min: - 40, max: 40, step: 1, value: viewer.turntableSpeed, format: ( v ) => v + '°/s', onInput: ( v ) => viewer.turntableSpeed = v } )
 			),
 

@@ -86,9 +86,29 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
   the CPU, and per strand an offset + the triangle frame's rotation quaternion + rest root go into
   an RGBA32F `DataTexture` (3 texels/strand) that the vertex shader reads with `textureLoad`.
 
+## Per-character settings (`src/viewer/Settings.js`)
+
+`captureSettings( viewer )` / `applySettings( viewer, data, { animations } )` turn everything the
+panel controls into plain JSON and back: quality, lighting (preset, rotation, light scale,
+environment, exposure, tone map, shadow softness, floor shadow, backdrop colours), character
+(expression, jaw, turntable speed, skin normal strength), all `skinParams` / `eyeParams`, hair and
+eyebrow layers (groom, on/off, melanin, redness, colours, tip blend, variation, width, shine,
+density, LOD, follow face), post processing (`settings` switches + `uniforms` values, kept apart
+because both have `grain` / `vignette`) and the animation tab (clip, speed, crossfade, loop,
+paused, face idle). Missing keys keep their current value, so partial files work.
+
+Storage (`src/main.js`): `Settings/<model file name>.json` (e.g. `Settings/Pia.json`). In dev the
+panel's **Save** POSTs to `/__settings` (a small plugin in `vite.config.js`) which writes the file;
+`GET /__settings?file=` reads it back fresh (`Settings/` is excluded from the watcher so saving
+doesn't reload the page). A static build bundles the files present at build time and saves to
+`localStorage` instead (+ **Export** to download a JSON). Every character load applies its saved
+settings, or the startup state when it has none (so looks don't leak between characters);
+**Reset** re-applies the startup state.
+
 ## UI
 
-`Panel.js` builds everything with a tiny `h()` helper; sections: Model, Lighting (+ Background
+`Panel.js` builds everything with a tiny `h()` helper; sections: Model, Character settings
+(Save / Reset / Export / Import, also on the Animation tab), Lighting (+ Background
 colour), Character (expressions, jaw, turntable), Skin, Eyes, Hair, Eyebrows, Post processing
 (+ Image saturation / hue), Performance. Panel controls write straight into shared uniforms
 (`skinParams`, `eyeParams`, `hairParams`, `browParams`, `post.uniforms`).

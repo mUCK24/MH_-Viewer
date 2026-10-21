@@ -359,6 +359,7 @@ export class Character {
 
 	setExpression( name ) {
 
+		this.expressionName = name;
 		this.expressionTarget = { ...EXPRESSIONS[ name ] };
 
 	}

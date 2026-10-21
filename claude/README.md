@@ -82,10 +82,12 @@ src/viewer/Studio.js        light presets, environment, backdrop, shadow-catcher
 src/viewer/Character.js     glTF loading, unit normalisation, animation mixer, expressions, idle face
 src/viewer/Retarget.js      FBX/glTF clip retargeting by bone name
 src/viewer/defaults.js      startup state
+src/viewer/Settings.js      per-character settings snapshot (capture / apply)
 src/viewer/materials/       CharacterMaterials (role classification + upgrades), SkinMaterial, EyeMaterial
 src/viewer/hair/HairStrands.js  strand groom runtime (hair + eyebrows layers)
 scripts/                    offline groom tools (Node + Python), see GROOM_PIPELINE.md
 Models/ Animations/ Hair/   assets, auto-discovered
+Settings/                   saved per-character settings (<model>.json), created by the panel's Save
 claude/                     this hand-over
 ```
 

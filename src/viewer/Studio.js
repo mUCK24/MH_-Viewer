@@ -166,6 +166,7 @@ export class Studio {
 		this.radius = 1;
 		this.shadowMapSize = 4096;
 		this.shadowSoftness = 0.012; // penumbra width in meters
+		this.lightScale = 1; // "Light" slider: multiplies every preset light
 
 		this.bgTop = uniform( new THREE.Color( '#4a4d52' ) );
 		this.bgBottom = uniform( new THREE.Color( '#121315' ) );
@@ -227,6 +228,7 @@ export class Studio {
 
 		this.lights = [];
 		this.keyLight = null;
+		this.lightScale = 1;
 
 		for ( const def of preset.lights ) {
 
@@ -338,6 +340,7 @@ export class Studio {
 
 	setLightScale( k ) {
 
+		this.lightScale = k;
 		for ( const l of this.lights ) l.intensity = l.userData.baseIntensity * k;
 
 	}

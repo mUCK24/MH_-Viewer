@@ -1,0 +1,185 @@
+import { skinParams } from './materials/SkinMaterial.js';
+import { eyeParams } from './materials/EyeMaterial.js';
+import { hairParams, browParams } from './hair/HairStrands.js';
+
+/**
+ * Per-character settings: a plain JSON snapshot of everything the panel controls (lighting,
+ * backdrop, materials, hair, post processing, animation), so it can be saved to
+ * Settings/<Model>.json and re-applied when that character loads.
+ */
+export const SETTINGS_VERSION = 1;
+
+const POST_UNIFORMS = [ 'bloomStrength', 'vignette', 'grain', 'focalLength', 'bokehScale', 'sharpness', 'saturation', 'hue' ];
+const GROOM_UNIFORMS = [ 'color', 'tipColor', 'tipBlend', 'variation', 'widthScale', 'shine' ];
+
+// uniform value <-> JSON (colours as sRGB hex, vectors as arrays)
+const dump = ( v ) => v?.isColor ? '#' + v.getHexString() : v?.isVector3 ? v.toArray() : v;
+function load( u, v ) {
+
+	if ( v === undefined || v === null ) return;
+	if ( u.value?.isColor ) u.value.set( v );
+	else if ( u.value?.isVector3 ) u.value.fromArray( v );
+	else u.value = v;
+
+}
+
+const dumpUniforms = ( params, keys = Object.keys( params ) ) => Object.fromEntries( keys.map( ( k ) => [ k, dump( params[ k ].value ) ] ) );
+const loadUniforms = ( params, data = {} ) => {
+
+	for ( const [ k, v ] of Object.entries( data ) ) if ( params[ k ] ) load( params[ k ], v );
+
+};
+
+function captureGroom( layer, params ) {
+
+	if ( ! layer ) return null;
+	return {
+		enabled: layer.enabled,
+		groom: layer.current?.name ?? null,
+		melanin: layer.melanin,
+		redness: layer.redness,
+		density: layer.density,
+		lod: layer.lod,
+		followMorphs: layer.followMorphs,
+		...dumpUniforms( params, GROOM_UNIFORMS )
+	};
+
+}
+
+async function applyGroom( layer, params, g ) {
+
+	if ( ! layer || ! g ) return;
+	if ( g.groom && g.groom !== layer.current?.name ) {
+
+		const entry = layer.available().find( ( e ) => e.name === g.groom );
+		if ( entry ) await layer.load( entry );
+
+	}
+
+	if ( g.followMorphs !== undefined && g.followMorphs !== layer.followMorphs ) await layer.setFollowMorphs( g.followMorphs );
+	layer.setEnabled( g.enabled ?? true );
+	if ( g.melanin !== undefined ) layer.melanin = g.melanin;
+	if ( g.redness !== undefined ) layer.redness = g.redness;
+	if ( g.density !== undefined ) layer.density = g.density;
+	if ( g.lod !== undefined ) layer.lod = g.lod;
+	// explicit colours win over melanin (they may have been picked by hand)
+	loadUniforms( params, Object.fromEntries( GROOM_UNIFORMS.map( ( k ) => [ k, g[ k ] ] ) ) );
+
+}
+
+/** Snapshot of the viewer's current look + animation settings. */
+export function captureSettings( viewer ) {
+
+	const { studio, post, character: ch, hair } = viewer;
+	return {
+		version: SETTINGS_VERSION,
+		quality: viewer.quality,
+		lighting: {
+			preset: studio.presetKey,
+			rotation: studio.rotation,
+			lightScale: studio.lightScale,
+			environment: viewer.scene.environmentIntensity,
+			exposure: viewer.renderer.toneMappingExposure,
+			toneMapping: viewer.toneMappingKey,
+			shadowSoftness: studio.shadowSoftness,
+			floorShadow: studio.floor.material.opacity,
+			backgroundTop: dump( studio.bgTop.value ),
+			backgroundBottom: dump( studio.bgBottom.value )
+		},
+		character: {
+			expression: ch.expressionName ?? 'neutral',
+			jawOpen: ch.expressionTarget?.jawOpen ?? 0,
+			turntableSpeed: viewer.turntableSpeed,
+			skinNormalStrength: ch.skinNormalStrength
+		},
+		skin: dumpUniforms( skinParams ),
+		eyes: dumpUniforms( eyeParams ),
+		hair: captureGroom( hair, hairParams ),
+		brows: captureGroom( hair?.brows, browParams ),
+		// on/off switches and values are kept apart (both have a "grain" and a "vignette")
+		post: { settings: { ...post.settings }, uniforms: dumpUniforms( post.uniforms, POST_UNIFORMS ) },
+		animation: {
+			clip: ch.current?.name ?? null, // null = rest pose
+			speed: ch.speed ?? 1,
+			crossfade: ch.crossfade ?? 0.4,
+			loop: ch.loop ?? true,
+			paused: ch.action?.paused ?? false,
+			faceIdle: ch.alive
+		}
+	};
+
+}
+
+/**
+ * Applies a snapshot (missing sections / keys keep their current values).
+ * @param {object} options.animations the animation entries ({ url, name, fileName }) to resolve the clip by name
+ */
+export async function applySettings( viewer, s, { animations = [] } = {} ) {
+
+	if ( ! s ) return;
+	const { studio, post, character: ch, hair } = viewer;
+
+	if ( s.quality && s.quality !== viewer.quality ) viewer.setQuality( s.quality );
+
+	const L = s.lighting;
+	if ( L ) {
+
+		// the preset resets exposure, tone mapping, vignette, backdrop and the skin look, so it goes first
+		if ( L.preset && L.preset !== studio.presetKey ) await viewer.setLightPreset( L.preset );
+		if ( L.rotation !== undefined ) studio.setRotation( L.rotation );
+		if ( L.lightScale !== undefined ) studio.setLightScale( L.lightScale );
+		if ( L.environment !== undefined ) viewer.scene.environmentIntensity = L.environment;
+		if ( L.exposure !== undefined ) viewer.renderer.toneMappingExposure = L.exposure;
+		if ( L.toneMapping ) viewer.setToneMapping( L.toneMapping );
+		if ( L.shadowSoftness !== undefined ) studio.setShadowSoftness( L.shadowSoftness );
+		if ( L.floorShadow !== undefined ) studio.floor.material.opacity = L.floorShadow;
+		if ( L.backgroundTop ) studio.bgTop.value.set( L.backgroundTop );
+		if ( L.backgroundBottom ) studio.bgBottom.value.set( L.backgroundBottom );
+
+	}
+
+	loadUniforms( skinParams, s.skin );
+	loadUniforms( eyeParams, s.eyes );
+
+	const C = s.character;
+	if ( C ) {
+
+		if ( C.expression ) ch.setExpression( C.expression );
+		if ( C.jawOpen !== undefined ) ch.setMorph( 'jawOpen', C.jawOpen );
+		if ( C.turntableSpeed !== undefined ) viewer.turntableSpeed = C.turntableSpeed;
+		if ( C.skinNormalStrength !== undefined ) ch.setSkinNormalStrength( C.skinNormalStrength );
+
+	}
+
+	await applyGroom( hair, hairParams, s.hair );
+	await applyGroom( hair?.brows, browParams, s.brows );
+
+	if ( s.post ) {
+
+		for ( const k of Object.keys( post.settings ) ) if ( s.post.settings?.[ k ] !== undefined ) post.settings[ k ] = s.post.settings[ k ];
+		loadUniforms( post.uniforms, Object.fromEntries( POST_UNIFORMS.map( ( k ) => [ k, s.post.uniforms?.[ k ] ] ) ) );
+		post.rebuild();
+
+	}
+
+	const A = s.animation;
+	if ( A ) {
+
+		if ( A.speed !== undefined ) ch.setSpeed( A.speed );
+		if ( A.crossfade !== undefined ) ch.crossfade = A.crossfade;
+		if ( A.loop !== undefined ) ch.setLoop( A.loop );
+		if ( A.faceIdle !== undefined ) ch.alive = A.faceIdle;
+		if ( A.clip !== undefined && A.clip !== ( ch.current?.name ?? null ) ) {
+
+			const entry = A.clip === null ? null : animations.find( ( e ) => e.name === A.clip );
+			if ( entry !== undefined ) await viewer.playAnimation( entry, { fade: 0 } );
+
+		}
+
+		if ( A.paused !== undefined ) ch.setPaused( A.paused );
+
+	}
+
+	viewer.emit( 'settings' );
+
+}

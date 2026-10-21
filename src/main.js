@@ -6,13 +6,19 @@ import { buildPanel } from './ui/Panel.js';
 import { skinParams } from './viewer/materials/SkinMaterial.js';
 import { eyeParams } from './viewer/materials/EyeMaterial.js';
 import { DEFAULTS } from './viewer/defaults.js';
+import { captureSettings, applySettings } from './viewer/Settings.js';
 
 const $ = ( id ) => document.getElementById( id );
 
 // Every .glb/.gltf in /Models is picked up automatically.
 const found = import.meta.glob( '../Models/*.{glb,gltf}', { query: '?url', import: 'default', eager: true } );
 const models = Object.entries( found )
-	.map( ( [ path, url ] ) => ( { url, name: path.split( '/' ).pop().replace( /\.(glb|gltf)$/i, '' ).replace( /[_-]+/g, ' ' ) } ) )
+	.map( ( [ path, url ] ) => {
+
+		const file = path.split( '/' ).pop().replace( /\.(glb|gltf)$/i, '' );
+		return { url, file, name: file.replace( /[_-]+/g, ' ' ) };
+
+	} )
 	.sort( ( a, b ) => a.name.localeCompare( b.name ) );
 
 // Body animations live in /Animations; DEFAULTS.idleAnimation picks the idle by file name.
@@ -24,6 +30,11 @@ const animations = Object.entries( foundAnims ).map( ( [ path, url ] ) => ( { ur
 const foundHair = import.meta.glob( '../Hair/*.hair', { query: '?url', import: 'default', eager: true } );
 const grooms = Object.entries( foundHair ).map( ( [ path, url ] ) => ( { url, fileName: path.split( '/' ).pop(), name: path.split( '/' ).pop().replace( /\.hair$/i, '' ).replace( /[_-]+/g, ' ' ) } ) )
 	.sort( ( a, b ) => a.name.localeCompare( b.name ) );
+
+// Saved per-character settings: Settings/<model file>.json (written by the dev server, committed
+// with the repo), or this browser's storage when the page is a static build.
+const settingsFiles = Object.fromEntries( Object.entries( import.meta.glob( '../Settings/*.json', { eager: true, import: 'default' } ) )
+	.map( ( [ path, data ] ) => [ path.split( '/' ).pop().replace( /\.json$/i, '' ), data ] ) );
 
 const viewer = new Viewer( $( 'viewport' ) );
 viewer.idleAnimation = animations.find( ( a ) => a.name.toLowerCase() === DEFAULTS.idleAnimation.toLowerCase() ) ?? null;
@@ -70,12 +81,147 @@ viewer.on( 'loaded', ( { name, stats } ) => {
 
 } );
 
+// ---- per-character settings
+let startupSettings = null; // the look before any saved settings: what "Reset" returns to
+let currentKey = null;
+const settingsState = { status: '' };
+const storageKey = ( key ) => `characterSettings:${key}`;
+const safeKey = ( name ) => String( name ).replace( /[^\w.-]+/g, '_' );
+
+async function storedSettings( key ) {
+
+	try {
+
+		const local = localStorage.getItem( storageKey( key ) );
+		if ( local ) return { data: JSON.parse( local ), source: 'this browser' };
+
+	} catch {}
+
+	// dev: read the file fresh from disk (it may have been saved since the page was built)
+	if ( import.meta.env.DEV ) {
+
+		try {
+
+			const r = await fetch( `/__settings?file=${encodeURIComponent( key )}.json` );
+			if ( r.ok ) settingsFiles[ key ] = await r.json();
+			else if ( r.status === 404 ) delete settingsFiles[ key ];
+
+		} catch {}
+
+	}
+
+	return settingsFiles[ key ] ? { data: settingsFiles[ key ], source: `Settings/${key}.json` } : null;
+
+}
+
+async function applyCharacterSettings( key ) {
+
+	currentKey = key;
+	startupSettings ??= captureSettings( viewer );
+	const saved = await storedSettings( key );
+	try {
+
+		await applySettings( viewer, saved?.data ?? startupSettings, { animations } );
+
+	} catch ( e ) {
+
+		console.warn( 'Applying saved settings failed:', e );
+
+	}
+
+	settingsState.status = saved ? `Loaded from ${saved.source}.` : 'No saved settings for this character.';
+	panel?.render();
+
+}
+
+const characterSettings = {
+	get name() {
+
+		return currentKey;
+
+	},
+	get status() {
+
+		return settingsState.status;
+
+	},
+	async save() {
+
+		const data = { ...captureSettings( viewer ), model: currentKey, savedAt: new Date().toISOString() };
+		if ( import.meta.env.DEV ) {
+
+			try {
+
+				const r = await fetch( '/__settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { file: `${currentKey}.json`, data } ) } );
+				const res = await r.json();
+				if ( ! res.ok ) throw new Error( res.error );
+				settingsFiles[ currentKey ] = data;
+				try {
+
+					localStorage.removeItem( storageKey( currentKey ) );
+
+				} catch {}
+
+				return settingsState.status = `Saved to ${res.path}.`;
+
+			} catch ( e ) {
+
+				console.warn( 'Writing Settings/ failed, saving in the browser instead:', e );
+
+			}
+
+		}
+
+		try {
+
+			localStorage.setItem( storageKey( currentKey ), JSON.stringify( data ) );
+			return settingsState.status = 'Saved in this browser (use Export to keep a file).';
+
+		} catch ( e ) {
+
+			return settingsState.status = `Could not save: ${e.message}`;
+
+		}
+
+	},
+	async reset() {
+
+		try {
+
+			localStorage.removeItem( storageKey( currentKey ) );
+
+		} catch {}
+
+		await applySettings( viewer, startupSettings, { animations } );
+		settingsState.status = settingsFiles[ currentKey ] ? `Reset to defaults (Settings/${currentKey}.json is still on disk; save to overwrite).` : 'Reset to defaults.';
+
+	},
+	exportFile() {
+
+		const data = { ...captureSettings( viewer ), model: currentKey, savedAt: new Date().toISOString() };
+		const a = document.createElement( 'a' );
+		a.href = URL.createObjectURL( new Blob( [ JSON.stringify( data, null, '\t' ) ], { type: 'application/json' } ) );
+		a.download = `${currentKey}.json`;
+		a.click();
+		setTimeout( () => URL.revokeObjectURL( a.href ), 1000 );
+
+	},
+	async importFile( file ) {
+
+		const data = JSON.parse( await file.text() );
+		await applySettings( viewer, data, { animations } );
+		settingsState.status = `Imported ${file.name} (not saved yet).`;
+
+	}
+};
+
 async function loadUrl( url, name ) {
 
 	try {
 
 		viewer.currentUrl = url;
 		await viewer.loadModel( url, name );
+		await applyCharacterSettings( safeKey( models.find( ( m ) => m.url === url )?.file ?? name ) );
 
 	} catch ( e ) {
 
@@ -231,7 +377,8 @@ viewer.on( 'frame', ( dt ) => {
 		models,
 		animations,
 		onPickModel: ( url ) => loadUrl( url, models.find( ( m ) => m.url === url )?.name ),
-		onFile: loadFile
+		onFile: loadFile,
+		characterSettings
 	} );
 	panel.onTab = syncPanelButtons;
 
