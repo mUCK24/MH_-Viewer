@@ -1,0 +1,285 @@
+import * as THREE from 'three/webgpu';
+import { SkinMaterial, skinInfo } from './SkinMaterial.js';
+import { EyeMaterial, prepareEyeGeometry } from './EyeMaterial.js';
+
+/** Mean of one channel of a texture (0-1), read from a 64x64 downsample. */
+function textureChannelMean( tex, channel ) {
+
+	try {
+
+		const c = new OffscreenCanvas( 64, 64 );
+		const g = c.getContext( '2d' );
+		g.drawImage( tex.image, 0, 0, 64, 64 );
+		const d = g.getImageData( 0, 0, 64, 64 ).data;
+		let s = 0;
+		for ( let i = channel; i < d.length; i += 4 ) s += d[ i ];
+		return s / ( d.length / 4 ) / 255;
+
+	} catch {
+
+		return null;
+
+	}
+
+}
+
+/**
+ * Exports from Unreal / MetaHuman / DCC pipelines arrive with glTF materials that only
+ * approximate the original shaders (and often contain hacks such as "emissive = albedo"
+ * to fake brightness in simple viewers). This module classifies every material of a
+ * character by role and rebuilds it with a shading model suited to that role.
+ */
+
+const ROLE_RULES = [
+	[ 'hidden', /(^|[^a-z])hide|invisible|proxy|collision/i ],
+	[ 'eyeOcclusion', /occlusion|tearline|eye_?edge|eyeshell|eye_?shell/i ],
+	[ 'hairCard', /lash|brow|hair|beard|mustache|moustache|fuzz|peach/i ],
+	[ 'eye', /eye|iris|cornea|sclera/i ],
+	[ 'mouth', /teeth|tooth|tongue|gum|mouth|saliva/i ],
+	[ 'skin', /skin|head|face|body|torso|arm|leg|hand|feet|foot|neck/i ]
+];
+
+export function classifyMaterial( material ) {
+
+	const name = material.name || '';
+	if ( material.opacity !== undefined && material.opacity < 0.01 && material.transparent ) return 'hidden';
+	for ( const [ role, re ] of ROLE_RULES ) if ( re.test( name ) ) return role;
+	return 'surface';
+
+}
+
+const sameImage = ( a, b ) => a && b && ( a === b || ( a.source && a.source === b.source ) );
+
+function baseParams( src ) {
+
+	const p = {
+		name: src.name,
+		map: src.map,
+		color: src.color.clone(),
+		normalMap: src.normalMap,
+		normalScale: src.normalScale ? src.normalScale.clone() : new THREE.Vector2( 1, 1 ),
+		roughnessMap: src.roughnessMap,
+		metalnessMap: src.metalnessMap,
+		roughness: src.roughness ?? 1,
+		metalness: src.metalness ?? 0,
+		aoMap: src.aoMap,
+		aoMapIntensity: src.aoMapIntensity ?? 1,
+		side: src.side
+	};
+	for ( const k in p ) if ( p[ k ] == null ) delete p[ k ];
+	return p;
+
+}
+
+function keepRealEmissive( src, params ) {
+
+	// The "emissive = base colour" trick makes everything glow flat: drop it.
+	// A genuine emissive texture (different image) is preserved.
+	if ( src.emissiveMap && ! sameImage( src.emissiveMap, src.map ) ) {
+
+		params.emissiveMap = src.emissiveMap;
+		params.emissive = src.emissive.clone();
+		params.emissiveIntensity = src.emissiveIntensity;
+
+	}
+
+	return params;
+
+}
+
+function simpleEyeMaterial( p ) {
+
+	const m = new THREE.MeshPhysicalNodeMaterial( p );
+	m.roughness = 0.35;
+	m.roughnessMap = null;
+	m.metalness = 0;
+	// Wet cornea: a glossy coat that follows the smooth eyeball, not the iris normal map.
+	m.clearcoat = 1;
+	m.clearcoatRoughness = 0.015;
+	m.ior = 1.376;
+	m.side = THREE.FrontSide;
+	return m;
+
+}
+
+function buildMaterial( role, src ) {
+
+	const p = baseParams( src );
+
+	switch ( role ) {
+
+		case 'skin': {
+
+			const m = new SkinMaterial( keepRealEmissive( src, p ) );
+			skinInfo.textureRoughness = ( src.roughnessMap ? textureChannelMean( src.roughnessMap, 1 ) : null ) ?? 1;
+			skinInfo.textureRoughness *= src.roughness ?? 1;
+			m.ior = 1.4; // F0 ≈ 0.028, Unreal skin specular 0.35
+			m.specularIntensity = 1;
+			m.side = THREE.FrontSide;
+			return m;
+
+		}
+
+		case 'eye': {
+
+			// refracting cornea + recessed iris (needs prepareEyeGeometry, see upgradeCharacter)
+			const m = new EyeMaterial( p );
+			m.roughnessMap = null;
+			m.side = THREE.FrontSide;
+			m.userData.fallback = simpleEyeMaterial( p );
+			return m;
+
+		}
+
+		case 'eyeOcclusion': {
+
+			// Soft darkening around the eye socket; multiplies what is behind it.
+			const m = new THREE.MeshBasicNodeMaterial( {
+				name: src.name,
+				map: src.map,
+				color: 0x000000,
+				transparent: true,
+				opacity: Math.min( src.opacity ?? 1, 1 ),
+				depthWrite: false
+			} );
+			return m;
+
+		}
+
+		case 'hairCard': {
+
+			const m = new THREE.MeshPhysicalNodeMaterial( p );
+			m.metalness = 0;
+			m.roughness = Math.max( p.roughness, 0.45 );
+			m.side = THREE.DoubleSide;
+			// Dithered alpha resolved by TRAA: correct sorting, crisp strands, no blending artefacts.
+			m.alphaHash = true;
+			m.transparent = false;
+			m.depthWrite = true;
+			m.opacity = src.opacity; // glTF alpha factors > 1 are a coverage boost
+			m.alphaMap = null;
+			// strands are seen edge-on: a full-strength dielectric Fresnel turns them white
+			m.specularIntensity = 0.25;
+			m.roughness = Math.max( m.roughness, 0.6 );
+			return m;
+
+		}
+
+		case 'mouth': {
+
+			const m = new THREE.MeshPhysicalNodeMaterial( p );
+			m.roughness = 0.28;
+			m.metalness = 0;
+			m.ior = 1.45;
+			m.side = THREE.FrontSide;
+			return m;
+
+		}
+
+		default: {
+
+			const m = new THREE.MeshPhysicalNodeMaterial( keepRealEmissive( src, p ) );
+			const looksMetal = ( src.metalness ?? 0 ) > 0.5;
+			if ( ! looksMetal ) {
+
+				// Fabric rim response tinted by the fabric itself (a white sheen greys colours out,
+				// which is what made the jacket look washed-out next to Unreal).
+				m.sheen = 0.6;
+				m.sheenRoughness = 0.8;
+				m.sheenColor = new THREE.Color( 1, 1, 1 );
+				m.sheenColorMap = p.map ?? null;
+				m.specularIntensity = 0.5;
+
+			}
+
+			if ( src.transparent ) {
+
+				m.transparent = true;
+				m.opacity = src.opacity;
+				m.depthWrite = false;
+
+			}
+
+			if ( src.alphaTest > 0 ) m.alphaTest = src.alphaTest;
+			return m;
+
+		}
+
+	}
+
+}
+
+/**
+ * Upgrades all meshes of a loaded character in place.
+ * Returns a summary { byRole, materials } for the UI.
+ */
+export function upgradeCharacter( root, { maxAnisotropy = 8 } = {} ) {
+
+	const cache = new Map();
+	const byRole = {};
+	const materials = [];
+
+	root.traverse( ( obj ) => {
+
+		if ( ! obj.isMesh ) return;
+
+		const geo = obj.geometry;
+
+		// Some exports (teeth on MetaHumans) ship without normals.
+		if ( ! geo.attributes.normal ) geo.computeVertexNormals();
+
+		const convert = ( src ) => {
+
+			if ( cache.has( src ) ) return cache.get( src );
+
+			const role = classifyMaterial( src );
+			const mat = role === 'hidden' ? null : buildMaterial( role, src );
+
+			if ( mat ) {
+
+				mat.userData.role = role;
+				for ( const key of [ 'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap' ] ) {
+
+					if ( mat[ key ] ) mat[ key ].anisotropy = maxAnisotropy;
+
+				}
+
+				materials.push( mat );
+
+			}
+
+			byRole[ role ] = ( byRole[ role ] || 0 ) + 1;
+			const entry = { role, mat };
+			cache.set( src, entry );
+			return entry;
+
+		};
+
+		const src = Array.isArray( obj.material ) ? obj.material[ 0 ] : obj.material;
+		const { role, mat } = convert( src );
+
+		if ( role === 'hidden' ) {
+
+			obj.visible = false;
+			return;
+
+		}
+
+		obj.material = mat;
+		if ( mat.isEyeMaterial && ! prepareEyeGeometry( geo ) ) {
+
+			obj.material = mat.userData.fallback;
+			obj.material.userData.role = role;
+
+		}
+		obj.userData.role = role;
+		obj.castShadow = role !== 'eyeOcclusion';
+		obj.receiveShadow = true;
+		if ( role === 'eyeOcclusion' ) obj.renderOrder = 2;
+		if ( obj.isSkinnedMesh || obj.morphTargetInfluences ) obj.frustumCulled = false;
+
+	} );
+
+	return { byRole, materials };
+
+}

@@ -1,0 +1,418 @@
+import * as THREE from 'three/webgpu';
+import { texture, normalMap as normalMapNode, normalView, vec4 } from 'three/tsl';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Studio } from './Studio.js';
+import { PostFX } from './PostFX.js';
+import { Character } from './Character.js';
+import { applySkinLook } from './materials/SkinMaterial.js';
+import { HairStrands } from './hair/HairStrands.js';
+import { DEFAULTS } from './defaults.js';
+
+export const QUALITY = {
+	low: { label: 'Low', pixelRatio: 1, shadow: 2048, ao: 'gtao', contactShadows: false, bloom: false, sharpen: false },
+	medium: { label: 'Medium', pixelRatio: 1.5, shadow: 2048, ao: 'gtao', contactShadows: true, bloom: true, sharpen: true },
+	high: { label: 'High', pixelRatio: 2, shadow: 4096, ao: 'gtao', contactShadows: true, bloom: true, sharpen: true },
+	ultra: { label: 'Ultra', pixelRatio: 2.5, shadow: 4096, ao: 'ssgi', contactShadows: true, bloom: true, sharpen: true }
+};
+
+export const TONE_MAPPINGS = {
+	agx: { label: 'AgX (filmic)', value: THREE.AgXToneMapping },
+	aces: { label: 'ACES', value: THREE.ACESFilmicToneMapping },
+	neutral: { label: 'Khronos Neutral', value: THREE.NeutralToneMapping }
+};
+
+export class Viewer {
+
+	constructor( container ) {
+
+		this.container = container;
+		this.clock = new THREE.Timer();
+		this.turntable = false;
+		this.turntableSpeed = DEFAULTS.turntableSpeed; // deg/s
+		this.renderMode = 'lit';
+		this.camAnim = null;
+		this.listeners = {};
+
+	}
+
+	on( name, fn ) {
+
+		( this.listeners[ name ] ||= [] ).push( fn );
+
+	}
+
+	emit( name, payload ) {
+
+		for ( const fn of this.listeners[ name ] || [] ) fn( payload );
+
+	}
+
+	async init() {
+
+		const renderer = new THREE.WebGPURenderer( { antialias: false, alpha: false } );
+		renderer.setPixelRatio( Math.min( window.devicePixelRatio, 2 ) );
+		renderer.setSize( this.container.clientWidth, this.container.clientHeight );
+		renderer.toneMapping = THREE.NeutralToneMapping;
+		renderer.toneMappingExposure = 1.0;
+		renderer.shadowMap.enabled = true;
+		renderer.shadowMap.type = THREE.PCFShadowMap; // soft via shadow.radius
+		this.container.appendChild( renderer.domElement );
+		await renderer.init();
+		this.renderer = renderer;
+		this.backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2';
+
+		const scene = new THREE.Scene();
+		this.scene = scene;
+
+		const camera = new THREE.PerspectiveCamera( 28, 1, 0.01, 100 );
+		camera.position.set( 0, 1.6, 4 );
+		this.camera = camera;
+
+		const controls = new OrbitControls( camera, renderer.domElement );
+		controls.enableDamping = true;
+		controls.dampingFactor = 0.07;
+		controls.rotateSpeed = 0.6;
+		controls.zoomSpeed = 0.8;
+		controls.panSpeed = 0.6;
+		controls.screenSpacePanning = true;
+		controls.addEventListener( 'start', () => {
+
+			this.camAnim = null;
+
+		} );
+		this.controls = controls;
+
+		this.studio = new Studio( renderer, scene );
+		this.post = new PostFX( renderer, scene, camera );
+		this.studio.onChange = () => this.post.setKeyLight( this.studio.keyLight );
+		this.toneMappingKey = 'neutral';
+		await this.setLightPreset( DEFAULTS.lightPreset );
+		this.studio.setRotation( DEFAULTS.lightRotation );
+		this.studio.floor.material.opacity = DEFAULTS.floorShadow;
+
+		this.character = new Character( renderer );
+		this.hair = new HairStrands( this );
+
+		this.resizeObserver = new ResizeObserver( () => this.resize() );
+		this.resizeObserver.observe( this.container );
+		this.resize();
+
+		this.setQuality( DEFAULTS.quality );
+		Object.assign( this.post.settings, DEFAULTS.post );
+		for ( const [ k, val ] of Object.entries( DEFAULTS.postUniforms ) ) this.post.uniforms[ k ].value = val;
+		this.post.rebuild();
+		renderer.setAnimationLoop( ( t ) => this.frame( t ) );
+
+	}
+
+	resize() {
+
+		const w = this.container.clientWidth, h = this.container.clientHeight;
+		if ( ! w || ! h ) return;
+		this.camera.aspect = w / h;
+		this.camera.updateProjectionMatrix();
+		this.renderer.setSize( w, h, false );
+		this.renderer.domElement.style.width = '100%';
+		this.renderer.domElement.style.height = '100%';
+
+	}
+
+	setQuality( key ) {
+
+		const q = QUALITY[ key ];
+		this.quality = key;
+		this.renderer.setPixelRatio( Math.min( window.devicePixelRatio * ( key === 'ultra' ? 1.25 : 1 ), q.pixelRatio ) );
+		this.resize();
+		this.studio.setShadowMapSize( q.shadow );
+		Object.assign( this.post.settings, { ao: q.ao, contactShadows: q.contactShadows, bloom: q.bloom, sharpen: q.sharpen } );
+		this.post.rebuild();
+		this.emit( 'settings' );
+
+	}
+
+	async loadModel( url, name = 'model' ) {
+
+		this.emit( 'loading', { name, progress: 0 } );
+		const ch = this.character;
+		await ch.load( url, ( p ) => this.emit( 'loading', { name, progress: p } ) );
+		this.scene.add( ch.root );
+
+		this.originalMaterials = new Map();
+		ch.root.traverse( ( o ) => o.isMesh && this.originalMaterials.set( o, o.material ) );
+		this.modeMaterials = new Map();
+		if ( this.renderMode !== 'lit' ) this.setRenderMode( this.renderMode );
+
+		// strand groom: bound to the head bone while the character is still in its bind pose
+		try {
+
+			this.emit( 'loading', { name, progress: 1, text: 'Loading hair…' } );
+			await this.hair.bindCharacter( ch, name );
+
+		} catch ( e ) {
+
+			console.warn( 'Hair strands failed:', e );
+
+		}
+
+		const box = ch.getBounds();
+		this.bounds = box;
+		this.focusPoint = ch.getHeadPosition( box );
+		this._rootInverseAtLoad = ch.root.matrixWorld.clone().invert(); // follows turntable rotation
+		this.studio.fit( box );
+
+		const size = box.getSize( new THREE.Vector3() );
+		const maxDim = Math.max( size.x, size.y, size.z );
+		this.camera.near = maxDim * 0.005;
+		this.camera.far = maxDim * 40;
+		this.camera.updateProjectionMatrix();
+		this.controls.minDistance = maxDim * 0.12;
+		this.controls.maxDistance = maxDim * 6;
+
+		// idle body animation (bounds/framing above are taken from the bind pose)
+		if ( this.idleAnimation ) {
+
+			try {
+
+				this.emit( 'loading', { name, progress: 1, text: 'Loading idle animation…' } );
+				await this.playAnimation( this.idleAnimation, { fade: 0 } );
+
+			} catch ( e ) {
+
+				console.warn( 'Idle animation failed, using procedural idle:', e );
+
+			}
+
+		}
+
+		// compile all pipelines up front so the first orbit doesn't hitch
+		await this.renderer.compileAsync( this.scene, this.camera );
+
+		this.frameShot( 'body', true );
+		this.emit( 'loaded', { name, stats: ch.stats } );
+
+	}
+
+	/** Camera shots: 'body', 'upper', 'face'. */
+	frameShot( shot, instant = false ) {
+
+		if ( ! this.bounds ) return;
+		const box = this.bounds;
+		const size = box.getSize( new THREE.Vector3() );
+		const center = box.getCenter( new THREE.Vector3() );
+		const head = this.character.getHeadPosition( box );
+		const fov = this.camera.fov * Math.PI / 180;
+
+		let target, height, azimuth = 20, elevation = 4;
+		if ( shot === 'face' ) {
+
+			target = head.clone();
+			height = size.y * 0.15;
+			azimuth = 18; elevation = 2;
+
+		} else if ( shot === 'upper' ) {
+
+			target = new THREE.Vector3( center.x, box.max.y - size.y * 0.25, center.z );
+			height = size.y * 0.55;
+			azimuth = 22; elevation = 5;
+
+		} else {
+
+			target = center.clone();
+			height = size.y * 1.12;
+			azimuth = 25; elevation = 8;
+
+		}
+
+		const aspectFit = Math.max( 1, ( height * 0.6 ) / ( height * this.camera.aspect ) );
+		const dist = ( height * 0.5 * aspectFit ) / Math.tan( fov / 2 );
+		const az = azimuth * Math.PI / 180, el = elevation * Math.PI / 180;
+		const pos = new THREE.Vector3(
+			Math.sin( az ) * Math.cos( el ), Math.sin( el ), Math.cos( az ) * Math.cos( el )
+		).multiplyScalar( dist ).add( target );
+
+		if ( instant ) {
+
+			this.camera.position.copy( pos );
+			this.controls.target.copy( target );
+			this.controls.update();
+
+		} else {
+
+			this.camAnim = {
+				fromPos: this.camera.position.clone(), toPos: pos,
+				fromTarget: this.controls.target.clone(), toTarget: target,
+				t: 0, duration: 1.1
+			};
+
+		}
+
+	}
+
+	setRenderMode( mode ) {
+
+		this.renderMode = mode;
+		if ( ! this.character.root ) return;
+
+		this.character.root.traverse( ( o ) => {
+
+			if ( ! o.isMesh || ! this.originalMaterials.has( o ) ) return;
+			const orig = this.originalMaterials.get( o );
+			if ( mode === 'lit' ) {
+
+				o.material = orig;
+				return;
+
+			}
+
+			const key = orig.uuid + mode;
+			if ( ! this.modeMaterials.has( key ) ) this.modeMaterials.set( key, makeDebugMaterial( mode, orig ) );
+			o.material = this.modeMaterials.get( key );
+
+		} );
+
+	}
+
+	setToneMapping( key ) {
+
+		this.toneMappingKey = key;
+		this.renderer.toneMapping = TONE_MAPPINGS[ key ].value;
+		this.post.pipeline.needsUpdate = true;
+
+	}
+
+	/** Plays an animation entry ({ url, name, fileName }) or null for the rest pose. */
+	async playAnimation( entry, opts ) {
+
+		this.emit( 'animation', { loading: entry } );
+		try {
+
+			await this.character.play( entry, opts );
+
+		} finally {
+
+			this.emit( 'animation', {} );
+
+		}
+
+	}
+
+	async setLightPreset( key ) {
+
+		await this.studio.applyPreset( key );
+		const p = this.studio.preset;
+		if ( p.toneMapping ) this.setToneMapping( p.toneMapping );
+		this.renderer.toneMappingExposure = p.exposure ?? 1;
+		this.post.uniforms.vignette.value = p.vignette ?? 0.28;
+		applySkinLook( p.skin );
+		this.emit( 'settings' );
+
+	}
+
+	screenshot( scale = 2 ) {
+
+		const r = this.renderer;
+		const prev = r.getPixelRatio();
+		r.setPixelRatio( prev * scale );
+		this.resize();
+		// let TRAA converge at the new resolution
+		for ( let i = 0; i < 12; i ++ ) this.post.render( this.clock.getElapsed() );
+		const url = r.domElement.toDataURL( 'image/png' );
+		r.setPixelRatio( prev );
+		this.resize();
+		return url;
+
+	}
+
+	frame( time ) {
+
+		this.clock.update( time );
+		const dt = Math.min( this.clock.getDelta(), 0.1 );
+		const t = this.clock.getElapsed();
+
+		if ( this.camAnim ) {
+
+			const a = this.camAnim;
+			a.t += dt / a.duration;
+			const k = a.t >= 1 ? 1 : 1 - Math.pow( 1 - a.t, 3 );
+			this.camera.position.lerpVectors( a.fromPos, a.toPos, k );
+			this.controls.target.lerpVectors( a.fromTarget, a.toTarget, k );
+			if ( a.t >= 1 ) this.camAnim = null;
+
+		}
+
+		if ( this.turntable && this.character.root ) {
+
+			this.character.root.rotation.y += dt * this.turntableSpeed * Math.PI / 180;
+
+		}
+
+		this.controls.update( dt );
+		this.character.update( dt, t );
+
+		// autofocus depth of field on the eyes (portrait convention), measured along the view axis
+		if ( this.focusPoint ) {
+
+			const p = this.focusPoint.clone().applyMatrix4( this.character.root.matrixWorld.clone().multiply( this._rootInverseAtLoad ) );
+			this.post.uniforms.focusDistance.value = - p.applyMatrix4( this.camera.matrixWorldInverse ).z;
+
+		}
+
+		this.hair.update( this.camera, this.renderer );
+		this.post.render( t );
+		this.emit( 'frame', dt );
+
+	}
+
+}
+
+function makeDebugMaterial( mode, orig ) {
+
+	const hidden = orig.userData.role === 'eyeOcclusion';
+	let m;
+	switch ( mode ) {
+
+		case 'clay':
+			m = new THREE.MeshPhysicalNodeMaterial( { color: 0xb9b4ae, roughness: 0.6, metalness: 0, normalMap: orig.normalMap || null } );
+			if ( orig.normalScale ) m.normalScale.copy( orig.normalScale );
+			break;
+		case 'albedo':
+			m = new THREE.MeshBasicNodeMaterial( { map: orig.map || null, color: orig.color ?? 0xffffff } );
+			break;
+		case 'normals': {
+
+			m = new THREE.MeshBasicNodeMaterial();
+			const nv = orig.normalMap ? normalMapNode( texture( orig.normalMap ), orig.normalScale ) : normalView;
+			m.colorNode = vec4( nv.mul( 0.5 ).add( 0.5 ), 1 );
+			break;
+
+		}
+
+		case 'wireframe':
+			m = new THREE.MeshBasicNodeMaterial( { color: 0x9fb4c8, wireframe: true } );
+			break;
+		default:
+			m = orig;
+
+	}
+
+	if ( orig.alphaHash ) {
+
+		// strand cards: keep their coverage in albedo view, hide them in the analysis views
+		if ( mode === 'albedo' ) {
+
+			m.alphaHash = true;
+			m.opacity = orig.opacity;
+
+		} else if ( mode !== 'wireframe' ) {
+
+			m.visible = false;
+
+		}
+
+	}
+
+	if ( hidden ) m.visible = false;
+	m.side = orig.side;
+	return m;
+
+}

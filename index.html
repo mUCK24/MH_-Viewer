@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Character Viewer</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="/src/ui/style.css" />
+</head>
+<body>
+	<div id="app">
+		<div id="viewport"></div>
+
+		<header class="hud top-left">
+			<div class="title">
+				<span id="model-name">—</span>
+				<span class="badge" id="backend">…</span>
+			</div>
+			<div class="stats" id="stats"></div>
+		</header>
+
+		<div class="hud top-right">
+			<span class="fps" id="fps"></span>
+			<button class="icon" id="btn-anim" title="Animation (A)" aria-label="Animation">
+				<svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M12 7v7l-3 6M12 14l3 6M7 10l5-1.5 5 1.5"/></svg>
+			</button>
+			<button class="icon" id="btn-panel" title="Settings (S)" aria-label="Settings">
+				<svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+			</button>
+		</div>
+
+		<nav class="hud toolbar" id="toolbar">
+			<div class="group" role="group" aria-label="Camera">
+				<button data-shot="body" class="active">Full body</button>
+				<button data-shot="upper">Upper</button>
+				<button data-shot="face">Face</button>
+			</div>
+			<div class="sep"></div>
+			<div class="group" role="group" aria-label="Render mode">
+				<button data-mode="lit" class="active" title="Final render">Lit</button>
+				<button data-mode="clay" title="Clay / form">Clay</button>
+				<button data-mode="albedo" title="Base colour">Albedo</button>
+				<button data-mode="normals" title="Normals">Normals</button>
+				<button data-mode="wireframe" title="Wireframe">Wire</button>
+			</div>
+			<div class="sep"></div>
+			<button class="icon" id="btn-turntable" title="Turntable (T)" aria-label="Turntable">
+				<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></svg>
+			</button>
+			<button class="icon" id="btn-shot" title="Screenshot (P)" aria-label="Screenshot">
+				<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+			</button>
+			<button class="icon" id="btn-full" title="Fullscreen (F)" aria-label="Fullscreen">
+				<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+			</button>
+		</nav>
+
+		<aside class="panel" id="panel" hidden></aside>
+
+		<div class="overlay" id="loader">
+			<div class="loader-card">
+				<div class="ring"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" class="track"/><circle cx="24" cy="24" r="20" class="bar" id="loader-bar"/></svg></div>
+				<div class="loader-text" id="loader-text">Starting renderer…</div>
+			</div>
+		</div>
+
+		<div class="overlay drop" id="drop" hidden><div>Drop a .glb character</div></div>
+	</div>
+	<script type="module" src="/src/main.js"></script>
+</body>
+</html>

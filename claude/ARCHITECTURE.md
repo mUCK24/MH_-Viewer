@@ -1,0 +1,88 @@
+# Architecture
+
+## Frame
+
+`Viewer.frame()` (animation loop) → camera tween → turntable → `controls.update` →
+`character.update` (mixer, expression easing, blinks/saccades) → DoF focus on the eyes →
+`hair.update` (strand LOD, eyebrow blendshape deformation) → `post.render()`.
+
+`PostFX` frame graph (all HDR until tone mapping):
+
+```
+pre-pass (depth, normals, velocity)            ← MRT, alpha-hashed materials discard here too
+  ├─ GTAO (half-res, temporal)  → indirect light only (builtinAOContext)
+  └─ screen-space contact shadows (key light) → builtinShadowContext
+scene pass (output + diffuseColor MRT)
+  → [SSGI composite on Ultra] → + bloom → TRAA → [DoF] → tone map → sharpen
+  → image saturation / hue → vignette + grain
+```
+
+`TRAA` resolves every alpha-hashed surface (lashes, hair cards, strand hair) — that's why nothing
+in the project uses alpha blending for hair.
+
+## Character pipeline
+
+`Character.load()` → GLTFLoader (Draco/Meshopt/KTX2 decoders bundled) → `upgradeCharacter()`
+(`materials/CharacterMaterials.js`) classifies every material by name into a role and rebuilds it:
+
+| Role | Name match | Material |
+| --- | --- | --- |
+| hidden | hide, proxy, collision | mesh hidden |
+| eyeOcclusion | occlusion, tearline | black multiply overlay |
+| hairCard | lash, brow, hair, beard… | MeshPhysical, alphaHash, double-sided |
+| eye | eye, iris, cornea, sclera | `EyeMaterial` (falls back to a clearcoat material) |
+| mouth | teeth, tongue… | MeshPhysical |
+| skin | skin, head, face, body… | `SkinMaterial` |
+| surface | anything else | MeshPhysical with fabric sheen |
+
+Then `normalizeUnits()` scales cm/mm exports to meters (root scale `unitScale`, 0.01 for MetaHumans),
+bones are indexed (`head`, `neck_01`…), morph targets are indexed by short name
+(`CTRL_expressions_browRaiseInL` → `browRaiseInL`).
+
+## Materials
+
+* **SkinMaterial** — PhysicalLightingModel subclass: per-channel normal blur, wrapped red-tinted
+  diffuse, dual-lobe GGX (0.75×/1.3× roughness), back-scatter. Shared uniforms `skinParams`.
+* **EyeMaterial** — MetaHuman eyes are plain spheres with a planar-projected texture (iris at UV
+  0.5,0.5, radius ≈ 0.152). `prepareEyeGeometry()` fits, per eyeball, centre / gaze axis / UV→eye
+  mapping and stores them as attributes (`tangent` = +u axis so it is skinned; interleaved
+  `eyeCoord`/`eyeUVCenter`/`eyeUVMap`). The shader rebuilds the eye frame, refracts the view ray
+  (IOR 1.336) onto a recessed iris plane, remaps the pupil, adds limbal ring, concave-iris caustic,
+  sclera normal map, wet clear-coat cornea, pupil colour and iris recolouring. Uniforms
+  `eyeParams`.
+
+## Strand hair (`src/viewer/hair/HairStrands.js`)
+
+* `.hair` files (format in `scripts/lib/hairfile.mjs`): fixed points per strand, uint16 positions
+  in a bbox (meters, glTF axes, the target model's character space), per-strand width + root UV,
+  strands shuffled so any prefix is a uniform subsample.
+* Geometry: 2 vertices per strand point. `position` = uint16x4 (quantised xyz + strand parameter
+  t; the mesh matrix dequantises, which keeps `positionPrevious`/velocity valid for TRAA),
+  `hairTan` = snorm8x4 (tangent + signed width = ribbon side). Indexed triangles.
+* Vertex shader (`positionNode`): camera-facing ribbon in world space, min on-screen width
+  0.9 px with coverage = real width / drawn width → alphaHash → TRAA. Same node is reused by the
+  shadow pass (ribbons face the light); `maskShadowNode` hashes coverage into the shadow map.
+* Shading: custom `LightingModel` — Kajiya-Kay diffuse with a volume-normal wrap, Marschner-style
+  R / TRT (shifted tangents, per-strand sparkle) / TT (back-lit) lobes, env diffuse + spec, AO.
+* Colour: root → tip gradient (`tipBlend`), per-strand / clump (MaterialX noise) / along-strand
+  variation, stray light strands, darker roots; melanin + redness ramps (`melaninColor`) set root
+  and tip colour.
+* Attachment: the mesh is a child of the `head` bone with the bind-pose offset → follows the idle
+  animation rigidly.
+* LOD: coverage-preserving — draws fewer, proportionally wider strands when strands are
+  sub-pixel (`lodBias` 1.5, floor 8%).
+* Layers: `viewer.hair` is the scalp layer (params `hairParams`) and owns `viewer.hair.brows`
+  (params `browParams`). Grooms whose name matches brow/lash/beard/mustache go to the facial layer.
+  The scalp layer hides the model's own hair cards (`HairBlind`/`HairClip`-style meshes) while
+  strands are shown.
+* Eyebrows follow blendshapes: on load every root is bound to the closest head-mesh triangle
+  (barycentric). When `morphTargetInfluences` change, the bound vertices' morph deltas are summed on
+  the CPU, and per strand an offset + the triangle frame's rotation quaternion + rest root go into
+  an RGBA32F `DataTexture` (3 texels/strand) that the vertex shader reads with `textureLoad`.
+
+## UI
+
+`Panel.js` builds everything with a tiny `h()` helper; sections: Model, Lighting (+ Background
+colour), Character (expressions, jaw, turntable), Skin, Eyes, Hair, Eyebrows, Post processing
+(+ Image saturation / hue), Performance. Panel controls write straight into shared uniforms
+(`skinParams`, `eyeParams`, `hairParams`, `browParams`, `post.uniforms`).

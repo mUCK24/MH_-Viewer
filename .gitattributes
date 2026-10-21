@@ -1,0 +1,7 @@
+* text=auto
+*.glb binary
+*.gltf binary
+*.fbx binary
+*.hair binary
+*.png binary
+*.webp binary

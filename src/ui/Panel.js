@@ -1,0 +1,429 @@
+import { LIGHT_PRESETS } from '../viewer/Studio.js';
+import { QUALITY, TONE_MAPPINGS } from '../viewer/Viewer.js';
+import { EXPRESSIONS } from '../viewer/Character.js';
+import { skinParams, skinInfo } from '../viewer/materials/SkinMaterial.js';
+import { hairParams, browParams } from '../viewer/hair/HairStrands.js';
+import { eyeParams } from '../viewer/materials/EyeMaterial.js';
+
+const h = ( tag, attrs = {}, ...children ) => {
+
+	const el = document.createElement( tag );
+	for ( const [ k, v ] of Object.entries( attrs ) ) {
+
+		if ( k.startsWith( 'on' ) ) el.addEventListener( k.slice( 2 ), v );
+		else if ( v !== undefined && v !== false ) el.setAttribute( k, v === true ? '' : v );
+
+	}
+
+	el.append( ...children.flat().filter( ( c ) => c != null ) );
+	return el;
+
+};
+
+let uid = 0;
+
+function slider( label, { min, max, step = 0.01, value, format = ( v ) => v.toFixed( 2 ), onInput } ) {
+
+	const id = 'f' + ( uid ++ );
+	const out = h( 'output', {}, format( value ) );
+	const input = h( 'input', { id, type: 'range', min, max, step, value, oninput: () => {
+
+		const v = parseFloat( input.value );
+		out.textContent = format( v );
+		onInput( v );
+
+	} } );
+	return h( 'div', { class: 'row' }, h( 'label', { for: id }, label ), h( 'div', { class: 'slider' }, input, out ) );
+
+}
+
+function toggle( label, { value, onChange } ) {
+
+	const id = 'f' + ( uid ++ );
+	const input = h( 'input', { id, type: 'checkbox', onchange: () => onChange( input.checked ) } );
+	input.checked = value;
+	const row = h( 'div', { class: 'row' }, h( 'label', { for: id }, label ), h( 'label', { class: 'switch' }, input, h( 'span' ) ) );
+	row.input = input;
+	return row;
+
+}
+
+function select( label, { options, value, onChange } ) {
+
+	const id = 'f' + ( uid ++ );
+	const sel = h( 'select', { id, onchange: () => onChange( sel.value ) },
+		Object.entries( options ).map( ( [ k, v ] ) => h( 'option', { value: k }, v ) ) );
+	sel.value = value;
+	const row = h( 'div', { class: 'row' }, h( 'label', { for: id }, label ), sel );
+	row.select = sel;
+	return row;
+
+}
+
+function chips( items, { value, onPick } ) {
+
+	const wrap = h( 'div', { class: 'chips' } );
+	const buttons = items.map( ( [ k, label ] ) => {
+
+		const b = h( 'button', { class: k === value ? 'active' : undefined, onclick: () => {
+
+			buttons.forEach( ( x ) => x.classList.toggle( 'active', x === b ) );
+			onPick( k );
+
+		} }, label );
+		return b;
+
+	} );
+	wrap.append( ...buttons );
+	return wrap;
+
+}
+
+function colorRow( label, value, onInput ) {
+
+	const id = 'f' + ( uid ++ );
+	const input = h( 'input', { id, type: 'color', value: '#' + value.getHexString(), oninput: () => onInput( input.value ) } );
+	return h( 'div', { class: 'row' }, h( 'label', { for: id }, label ), input );
+
+}
+
+const section = ( title, ...rows ) => h( 'section', {}, h( 'h3', {}, title ), ...rows );
+
+const fmtTime = ( t ) => t.toFixed( 1 ) + 's';
+
+export function buildPanel( el, viewer, { models, animations, onPickModel, onFile } ) {
+
+	const post = viewer.post;
+	const ch = viewer.character;
+	const studio = viewer.studio;
+
+	const modelOptions = Object.fromEntries( models.map( ( m ) => [ m.url, m.name ] ) );
+	const fileInput = h( 'input', { type: 'file', accept: '.glb,.gltf', hidden: true, onchange: () => fileInput.files[ 0 ] && onFile( fileInput.files[ 0 ] ) } );
+
+	const postRows = {};
+	let tab = 'look';
+
+	// ---- Animation tab -------------------------------------------------------------
+	const animFileInput = h( 'input', { type: 'file', accept: '.fbx,.glb,.gltf', multiple: true, hidden: true, onchange: () => {
+
+		for ( const file of animFileInput.files ) {
+
+			const entry = { url: URL.createObjectURL( file ), fileName: file.name, name: file.name.replace( /\.\w+$/, '' ), local: true };
+			animations.push( entry );
+			playEntry( entry );
+
+		}
+
+		animFileInput.value = '';
+
+	} } );
+
+	let animError = null;
+	const playEntry = async ( entry ) => {
+
+		animError = null;
+		try {
+
+			await viewer.playAnimation( entry, { fade: ch.crossfade ?? 0.4 } );
+
+		} catch ( e ) {
+
+			console.error( e );
+			animError = `${entry?.name}: ${e.message}`;
+
+		}
+
+		render();
+
+	};
+
+	const transport = {};
+	const renderAnimation = () => {
+
+		const cur = ch.current?.key ?? null;
+		const action = ch.action;
+		const duration = action ? action.getClip().duration : 0;
+		const isRest = ! cur;
+
+		const clipRow = ( entry ) => {
+
+			const active = entry ? cur === entry.url : isRest;
+			const loading = viewer.animationLoading && viewer.animationLoading === entry;
+			const dur = entry && ch.clipCache.get( entry.url )?.duration;
+			return h( 'button', { class: 'clip' + ( active ? ' active' : '' ), onclick: () => playEntry( entry ), 'aria-pressed': active ? 'true' : 'false' },
+				h( 'span', { class: 'clip-icon' }, active ? '▶' : '' ),
+				h( 'span', { class: 'clip-name' }, entry ? entry.name : 'Rest pose (A-pose)' ),
+				h( 'span', { class: 'clip-meta' }, loading ? 'loading…' : dur ? fmtTime( dur ) : entry?.local ? 'local' : '' ) );
+
+		};
+
+		transport.time = h( 'output', {}, action ? `${fmtTime( action.time )} / ${fmtTime( duration )}` : '—' );
+		transport.scrub = h( 'input', { type: 'range', min: 0, max: duration || 1, step: 0.01, value: action?.time ?? 0, disabled: ! action || isRest,
+			'aria-label': 'Timeline',
+			onpointerdown: () => transport.dragging = true,
+			onpointerup: () => transport.dragging = false,
+			oninput: () => ch.seek( parseFloat( transport.scrub.value ) ) } );
+		transport.play = h( 'button', { class: 'transport-btn', disabled: ! action || isRest, onclick: () => {
+
+			ch.setPaused( ! action.paused );
+			render();
+
+		} }, action?.paused ? 'Play' : 'Pause' );
+
+		return [
+			section( 'Animations',
+				h( 'div', { class: 'clips' }, clipRow( null ), animations.map( clipRow ) ),
+				animError ? h( 'p', { class: 'hint error' }, animError ) : null,
+				h( 'button', { class: 'file-btn', onclick: () => animFileInput.click() }, 'Add animation (.fbx / .glb)…' ),
+				animFileInput,
+				h( 'p', { class: 'hint' }, 'Clips are retargeted by bone name (Unreal / MetaHuman skeletons). Put files in /Animations to make them permanent.' )
+			),
+			section( 'Playback',
+				h( 'div', { class: 'transport' }, transport.play, h( 'div', { class: 'slider' }, transport.scrub, transport.time ) ),
+				slider( 'Speed', { min: 0, max: 2, step: 0.05, value: ch.speed ?? 1, format: ( v ) => v.toFixed( 2 ) + '×', onInput: ( v ) => ch.setSpeed( v ) } ),
+				slider( 'Crossfade', { min: 0, max: 2, step: 0.05, value: ch.crossfade ?? 0.4, format: ( v ) => v.toFixed( 2 ) + 's', onInput: ( v ) => ch.crossfade = v } ),
+				toggle( 'Loop', { value: ch.loop ?? true, onChange: ( v ) => ch.setLoop( v ) } ),
+				toggle( 'Face idle', { value: ch.alive, onChange: ( v ) => ch.alive = v } ),
+				h( 'p', { class: 'hint' }, 'Face idle adds blinks, eye saccades and breathing on top of any clip.' )
+			)
+		];
+
+	};
+
+	// live timeline while the Animation tab is open
+	viewer.on( 'frame', () => {
+
+		if ( tab !== 'animation' || el.hidden || ! transport.scrub || ! ch.action ) return;
+		const a = ch.action;
+		if ( ! transport.dragging ) transport.scrub.value = a.time;
+		transport.time.textContent = `${fmtTime( a.time )} / ${fmtTime( a.getClip().duration )}`;
+
+	} );
+
+	viewer.on( 'animation', ( { loading } ) => {
+
+		viewer.animationLoading = loading ?? null;
+		if ( tab === 'animation' ) render();
+
+	} );
+
+	const tabs = () => h( 'div', { class: 'tabs', role: 'tablist' },
+		[ [ 'look', 'Look' ], [ 'animation', 'Animation' ] ].map( ( [ k, label ] ) => h( 'button', {
+			role: 'tab', 'aria-selected': tab === k ? 'true' : 'false', class: tab === k ? 'active' : undefined,
+			onclick: () => show( k )
+		}, label ) ) );
+
+	const show = ( k ) => {
+
+		tab = k;
+		render();
+		onTab?.( k );
+
+	};
+
+	let onTab = null;
+
+	const render = () => {
+
+		el.replaceChildren( tabs(), ...( tab === 'animation' ? renderAnimation() : renderLook() ).filter( Boolean ) );
+
+	};
+
+	// ---- Hair / eyebrows (strand grooms from /Hair) --------------------------------
+	const hair = viewer.hair;
+	const groomInfo = new Map(); // layer -> live stats line
+
+	viewer.on( 'frame', () => {
+
+		if ( tab !== 'look' || el.hidden ) return;
+		for ( const [ layer, info ] of groomInfo ) if ( info.isConnected ) info.textContent = groomText( layer );
+
+	} );
+
+	const groomText = ( layer ) => {
+
+		const st = layer.stats;
+		if ( ! st ) return 'No groom loaded.';
+		const lod = layer.lod && st.drawn < st.strands ? ' · distance LOD' : '';
+		const face = layer._deform ? ' · follows the blendshapes' : '';
+		return `${st.drawn.toLocaleString()} / ${st.strands.toLocaleString()} strands drawn · ${st.points} points each${lod}${face}`;
+
+	};
+
+	/** Controls of one groom layer (scalp hair or eyebrows), each with its own colour set. */
+	const groomSection = ( title, layer, params, { scalp = false } = {} ) => {
+
+		const list = layer?.available() ?? [];
+		if ( ! list.length ) return null;
+		// melanin / redness drive both colours; the pickers stay as manual overrides
+		const rootRow = colorRow( 'Root colour', params.color.value, ( v ) => layer.setColor( v ) );
+		const tipRow = colorRow( 'Tip colour', params.tipColor.value, ( v ) => layer.setTipColor( v ) );
+		const setMelanin = ( m, r ) => {
+
+			layer.setMelanin( m, r );
+			rootRow.querySelector( 'input' ).value = '#' + params.color.value.getHexString();
+			tipRow.querySelector( 'input' ).value = '#' + params.tipColor.value.getHexString();
+
+		};
+
+		const info = h( 'p', { class: 'hint' }, groomText( layer ) );
+		groomInfo.set( layer, info );
+		return section( title,
+			toggle( 'Strands', { value: layer.enabled, onChange: ( v ) => layer.setEnabled( v ) } ),
+			list.length > 1 ? select( 'Groom', { options: Object.fromEntries( list.map( ( e ) => [ e.url, e.name ] ) ), value: layer.current?.url, onChange: async ( url ) => {
+
+				await layer.load( list.find( ( e ) => e.url === url ) );
+				render();
+
+			} } ) : null,
+			slider( 'Melanin', { min: 0, max: 1, value: layer.melanin, onInput: ( v ) => setMelanin( v, layer.redness ) } ),
+			slider( 'Redness', { min: 0, max: 1, value: layer.redness, onInput: ( v ) => setMelanin( layer.melanin, v ) } ),
+			rootRow,
+			tipRow,
+			slider( 'Tip blend', { min: 0, max: 1, value: params.tipBlend.value, onInput: ( v ) => params.tipBlend.value = v } ),
+			slider( 'Variation', { min: 0, max: 1, value: params.variation.value, onInput: ( v ) => params.variation.value = v } ),
+			slider( 'Width', { min: 0.25, max: 4, value: params.widthScale.value, format: ( v ) => v.toFixed( 2 ) + '×', onInput: ( v ) => params.widthScale.value = v } ),
+			slider( 'Shine', { min: 0, max: 1, value: params.shine.value, onInput: ( v ) => params.shine.value = v } ),
+			scalp ? slider( 'Density', { min: 0.05, max: 1, value: layer.density, format: ( v ) => Math.round( v * 100 ) + '%', onInput: ( v ) => layer.density = v } ) : null,
+			scalp ? toggle( 'Distance LOD', { value: layer.lod, onChange: ( v ) => layer.lod = v } ) : null,
+			scalp ? null : toggle( 'Follow face', { value: layer.followMorphs, onChange: async ( v ) => {
+
+				await layer.setFollowMorphs( v );
+				render();
+
+			} } ),
+			info
+		);
+
+	};
+
+	const hairSection = () => groomSection( 'Hair', hair, hairParams, { scalp: true } );
+	const browSection = () => groomSection( 'Eyebrows', hair.brows, browParams );
+
+	// ---- Look tab ------------------------------------------------------------------
+	let irisTintRow;
+	const renderLook = () => {
+
+		irisTintRow = slider( 'Iris tint', { min: 0, max: 1, value: eyeParams.irisTint.value, onInput: ( v ) => eyeParams.irisTint.value = v } );
+
+		return [
+
+			section( 'Model',
+				models.length ? select( 'Character', { options: modelOptions, value: viewer.currentUrl, onChange: onPickModel } ) : null,
+				h( 'button', { class: 'file-btn', onclick: () => fileInput.click() }, 'Open .glb…' ),
+				fileInput,
+				h( 'p', { class: 'hint' }, 'Or drag & drop a file anywhere.' )
+			),
+
+			section( 'Lighting',
+				chips( Object.entries( LIGHT_PRESETS ).map( ( [ k, p ] ) => [ k, p.label ] ), { value: studio.presetKey, onPick: async ( k ) => {
+
+					await viewer.setLightPreset( k );
+					render();
+
+				} } ),
+				slider( 'Rotation', { min: - 180, max: 180, step: 1, value: studio.rotation, format: ( v ) => v + '°', onInput: ( v ) => studio.setRotation( v ) } ),
+				slider( 'Light', { min: 0, max: 2.5, value: 1, onInput: ( v ) => studio.setLightScale( v ) } ),
+				slider( 'Environment', { min: 0, max: 3, value: viewer.scene.environmentIntensity, onInput: ( v ) => viewer.scene.environmentIntensity = v } ),
+				slider( 'Exposure', { min: 0.2, max: 3, value: viewer.renderer.toneMappingExposure, onInput: ( v ) => viewer.renderer.toneMappingExposure = v } ),
+				select( 'Tone map', { options: Object.fromEntries( Object.entries( TONE_MAPPINGS ).map( ( [ k, v ] ) => [ k, v.label ] ) ), value: viewer.toneMappingKey, onChange: ( k ) => viewer.setToneMapping( k ) } ),
+				slider( 'Shadow soft', { min: 0, max: 0.05, step: 0.001, value: studio.shadowSoftness, format: ( v ) => ( v * 100 ).toFixed( 1 ) + 'cm', onInput: ( v ) => studio.setShadowSoftness( v ) } ),
+				slider( 'Floor shadow', { min: 0, max: 1, value: studio.floor.material.opacity, onInput: ( v ) => studio.floor.material.opacity = v } ),
+				colorRow( 'Background', studio.bgTop.value, ( v ) => studio.setBackgroundColor( v ) )
+			),
+
+			section( 'Character',
+				ch.morphIndex.size ? h( 'div', { class: 'row' }, h( 'label', {}, 'Expression' ),
+					chips( Object.keys( EXPRESSIONS ).map( ( k ) => [ k, k[ 0 ].toUpperCase() + k.slice( 1 ) ] ), { value: 'neutral', onPick: ( k ) => ch.setExpression( k ) } ) ) : null,
+				ch.morphIndex.size ? slider( 'Jaw open', { min: 0, max: 1, value: 0, onInput: ( v ) => ch.setMorph( 'jawOpen', v ) } ) : null,
+				slider( 'Turntable', { min: - 40, max: 40, step: 1, value: viewer.turntableSpeed, format: ( v ) => v + '°/s', onInput: ( v ) => viewer.turntableSpeed = v } )
+			),
+
+			section( 'Skin',
+				toggle( 'Subsurface', { value: skinParams.enabled.value > 0.5, onChange: ( v ) => skinParams.enabled.value = v ? 1 : 0 } ),
+				slider( 'Brightness', { min: 0.5, max: 3, value: skinParams.albedoGain.value, onInput: ( v ) => skinParams.albedoGain.value = v } ),
+				slider( 'Saturation', { min: 0, max: 1.5, value: skinParams.saturation.value, onInput: ( v ) => skinParams.saturation.value = v } ),
+				// shown as the effective average skin roughness: 0 = glossy/wet, 1 = fully matte
+				slider( 'Roughness', { min: 0.05, max: 1, value: Math.min( 1, skinInfo.textureRoughness * skinParams.roughnessMul.value ),
+					onInput: ( v ) => skinParams.roughnessMul.value = v / Math.max( skinInfo.textureRoughness, 0.01 ) } ),
+				slider( 'Scatter', { min: 0, max: 1.5, value: skinParams.wrap.value.x / 0.42, onInput: ( v ) => skinParams.wrap.value.set( 0.42 * v, 0.16 * v, 0.08 * v ) } ),
+				slider( 'Normal', { min: 0, max: 3, value: ch.skinNormalStrength ?? 1, onInput: ( v ) => ch.setSkinNormalStrength( v ) } ),
+				slider( 'Softness', { min: 0, max: 1, value: skinParams.normalBlur.value.x, onInput: ( v ) => skinParams.normalBlur.value.set( v, v * 0.53, v * 0.3 ) } ),
+				slider( 'Back scatter', { min: 0, max: 1.5, value: skinParams.backScatter.value, onInput: ( v ) => skinParams.backScatter.value = v } ),
+				slider( 'Specular', { min: 0, max: 2, value: skinParams.specular.value, onInput: ( v ) => skinParams.specular.value = v } ),
+				slider( 'Oily lobe', { min: 0, max: 1, value: skinParams.lobeMix.value, onInput: ( v ) => skinParams.lobeMix.value = v } )
+			),
+
+			section( 'Eyes',
+				slider( 'Iris depth', { min: 0, max: 0.4, value: eyeParams.irisDepth.value, onInput: ( v ) => eyeParams.irisDepth.value = v } ),
+				slider( 'Pupil', { min: 0.4, max: 2.2, value: eyeParams.pupilScale.value, format: ( v ) => v.toFixed( 2 ) + '×', onInput: ( v ) => eyeParams.pupilScale.value = v } ),
+				colorRow( 'Pupil colour', eyeParams.pupilColor.value, ( v ) => eyeParams.pupilColor.value.set( v ) ),
+				colorRow( 'Iris colour', eyeParams.irisColor.value, ( v ) => {
+
+					eyeParams.irisColor.value.set( v );
+					if ( eyeParams.irisTint.value === 0 ) {
+
+						eyeParams.irisTint.value = 1; // picking a colour applies it
+						irisTintRow.querySelector( 'input' ).value = 1;
+						irisTintRow.querySelector( 'output' ).textContent = '1.00';
+
+					}
+
+				} ),
+				irisTintRow,
+				slider( 'Iris bright', { min: 0.3, max: 2.5, value: eyeParams.irisBrightness.value, onInput: ( v ) => eyeParams.irisBrightness.value = v } ),
+				slider( 'Sclera bright', { min: 0.5, max: 1.6, value: eyeParams.scleraBrightness.value, onInput: ( v ) => eyeParams.scleraBrightness.value = v } ),
+				slider( 'Limbal ring', { min: 0, max: 1, value: eyeParams.limbus.value, onInput: ( v ) => eyeParams.limbus.value = v } ),
+				slider( 'Iris caustic', { min: 0, max: 1, value: eyeParams.irisConcavity.value, onInput: ( v ) => eyeParams.irisConcavity.value = v } ),
+				slider( 'Cornea gloss', { min: 0, max: 1, value: 1 - eyeParams.corneaRoughness.value / 0.3, onInput: ( v ) => eyeParams.corneaRoughness.value = ( 1 - v ) * 0.3 } ),
+				toggle( 'Refraction', { value: eyeParams.refraction.value > 0.5, onChange: ( v ) => eyeParams.refraction.value = v ? 1 : 0 } )
+			),
+
+			hairSection(),
+			browSection(),
+
+			section( 'Post processing',
+				postRows.ao = select( 'Indirect', { options: { off: 'Off', gtao: 'GTAO (ambient occlusion)', ssgi: 'SSGI (bounce light)' }, value: post.settings.ao, onChange: ( v ) => post.set( 'ao', v ) } ),
+				postRows.contact = toggle( 'Contact shadows', { value: post.settings.contactShadows, onChange: ( v ) => post.set( 'contactShadows', v ) } ),
+				postRows.bloom = toggle( 'Bloom', { value: post.settings.bloom, onChange: ( v ) => post.set( 'bloom', v ) } ),
+				toggle( 'Depth of field', { value: post.settings.dof, onChange: ( v ) => post.set( 'dof', v ) } ),
+				slider( 'DoF range', { min: 0.02, max: 1, value: post.uniforms.focalLength.value, onInput: ( v ) => post.uniforms.focalLength.value = v } ),
+				postRows.sharpen = toggle( 'Sharpen', { value: post.settings.sharpen, onChange: ( v ) => post.set( 'sharpen', v ) } ),
+				slider( 'Vignette', { min: 0, max: 0.8, value: post.uniforms.vignette.value, onInput: ( v ) => post.uniforms.vignette.value = v } ),
+				slider( 'Film grain', { min: 0, max: 0.06, step: 0.001, value: post.uniforms.grain.value, format: ( v ) => v.toFixed( 3 ), onInput: ( v ) => post.uniforms.grain.value = v } ),
+				slider( 'Image saturation', { min: 0, max: 2, value: post.uniforms.saturation.value, onInput: ( v ) => post.uniforms.saturation.value = v } ),
+				slider( 'Image hue', { min: - 180, max: 180, step: 1, value: Math.round( post.uniforms.hue.value * 180 / Math.PI ), format: ( v ) => v + '°', onInput: ( v ) => post.uniforms.hue.value = v * Math.PI / 180 } )
+			),
+
+			section( 'Performance',
+				h( 'div', { class: 'row' }, h( 'label', {}, 'Quality' ),
+					chips( Object.entries( QUALITY ).map( ( [ k, q ] ) => [ k, q.label ] ), { value: viewer.quality, onPick: ( k ) => {
+
+						viewer.setQuality( k );
+						render();
+
+					} } ) ),
+				h( 'p', { class: 'hint' }, `Renderer: ${viewer.backend}. Ultra adds screen-space GI and supersampling.` )
+			)
+
+		];
+
+	};
+
+	render();
+	return {
+		render,
+		show,
+		get tab() {
+
+			return tab;
+
+		},
+		set onTab( fn ) {
+
+			onTab = fn;
+
+		}
+	};
+
+}
