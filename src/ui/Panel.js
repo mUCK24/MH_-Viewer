@@ -391,6 +391,7 @@ export function buildPanel( el, viewer, { models, animations, onPickModel, onFil
 			section( 'Skin',
 				toggle( 'Subsurface', { value: skinParams.enabled.value > 0.5, onChange: ( v ) => skinParams.enabled.value = v ? 1 : 0 } ),
 				slider( 'Brightness', { min: 0.5, max: 3, value: skinParams.albedoGain.value, onInput: ( v ) => skinParams.albedoGain.value = v } ),
+				slider( 'Contrast', { min: 0.5, max: 2, value: skinParams.contrast.value, onInput: ( v ) => skinParams.contrast.value = v } ),
 				slider( 'Saturation', { min: 0, max: 1.5, value: skinParams.saturation.value, onInput: ( v ) => skinParams.saturation.value = v } ),
 				// shown as the effective average skin roughness: 0 = glossy/wet, 1 = fully matte
 				slider( 'Roughness', { min: 0.05, max: 1, value: Math.min( 1, skinInfo.textureRoughness * skinParams.roughnessMul.value ),

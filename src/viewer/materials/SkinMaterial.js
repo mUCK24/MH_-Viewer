@@ -1,4 +1,4 @@
-import { MeshPhysicalNodeMaterial, PhysicalLightingModel } from 'three/webgpu';
+import { MeshPhysicalNodeMaterial, PhysicalLightingModel, Color } from 'three/webgpu';
 import {
 	BRDF_GGX, BRDF_Lambert, F_Schlick,
 	diffuseContribution, specularColorBlended, roughness,
@@ -37,7 +37,10 @@ export const skinParams = {
 	roughnessMul: uniform( 1.0 ),
 	roughnessBias: uniform( 0.0 ),
 	albedoGain: uniform( 1.0 ),
-	saturation: uniform( 1.0 )
+	saturation: uniform( 1.0 ),
+	// albedo contrast around the skin texture's own average colour (1 = as painted): stronger or
+	// softer freckles, pores and blotches without changing the overall skin tone
+	contrast: uniform( 1.0 )
 };
 
 /** Average roughness of the loaded skin's roughness map (glTF G channel); set on load. */
@@ -127,9 +130,21 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
 
 		const p = skinParams;
 		this.roughnessNode = materialRoughness.mul( p.roughnessMul ).add( p.roughnessBias ).clamp( 0.05, 1 );
-		const albedo = materialColor.rgb.mul( p.albedoGain );
+		// average albedo of this material's texture (linear), set by setAlbedoMean() at load
+		this.albedoMean = uniform( new Color( 0.35, 0.2, 0.15 ) );
+		// contrast in log space (ratios to the mean), so it never goes negative or shifts the hue
+		const mean = vec3( this.albedoMean ).max( 1e-3 );
+		const base = materialColor.rgb.max( 1e-4 ).div( mean ).pow( vec3( p.contrast ) ).mul( mean );
+		const albedo = base.mul( p.albedoGain );
 		const luma = albedo.dot( vec3( 0.2126, 0.7152, 0.0722 ) );
 		this.colorNode = mix( vec3( luma ), albedo, p.saturation ); // skin is opaque
+
+	}
+
+	/** Average albedo (linear RGB, before the gain) that the contrast control pivots around. */
+	setAlbedoMean( r, g, b ) {
+
+		this.albedoMean.value.setRGB( r, g, b );
 
 	}
 

@@ -24,6 +24,41 @@ function textureChannelMean( tex, channel ) {
 }
 
 /**
+ * Typical skin colour of an albedo texture (linear RGB): the geometric mean of the texels that hold
+ * skin, i.e. skipping the black unused UV space around the islands. Null if the image can't be read
+ * (e.g. GPU-compressed textures).
+ */
+function skinAlbedoMean( tex ) {
+
+	try {
+
+		const S = 128;
+		const c = new OffscreenCanvas( S, S );
+		const g = c.getContext( '2d' );
+		g.drawImage( tex.image, 0, 0, S, S );
+		const d = g.getImageData( 0, 0, S, S ).data;
+		const lin = ( v ) => ( v /= 255 ) <= 0.04045 ? v / 12.92 : Math.pow( ( v + 0.055 ) / 1.055, 2.4 );
+		const sum = [ 0, 0, 0 ];
+		let n = 0;
+		for ( let i = 0; i < d.length; i += 4 ) {
+
+			if ( d[ i + 3 ] < 128 || d[ i ] + d[ i + 1 ] + d[ i + 2 ] < 60 ) continue; // empty UV space
+			for ( let k = 0; k < 3; k ++ ) sum[ k ] += Math.log( Math.max( lin( d[ i + k ] ), 1e-4 ) );
+			n ++;
+
+		}
+
+		return n > 100 ? sum.map( ( v ) => Math.exp( v / n ) ) : null;
+
+	} catch {
+
+		return null;
+
+	}
+
+}
+
+/**
  * Exports from Unreal / MetaHuman / DCC pipelines arrive with glTF materials that only
  * approximate the original shaders (and often contain hacks such as "emissive = albedo"
  * to fake brightness in simple viewers). This module classifies every material of a
@@ -115,6 +150,14 @@ function buildMaterial( role, src ) {
 			skinInfo.textureRoughness *= src.roughness ?? 1;
 			m.ior = 1.4; // F0 ≈ 0.028, Unreal skin specular 0.35
 			m.specularIntensity = 1;
+			// pivot for the skin contrast control: the texture's typical skin colour
+			const mean = src.map ? skinAlbedoMean( src.map ) : null;
+			if ( mean ) {
+
+				const c = src.color ?? { r: 1, g: 1, b: 1 };
+				m.setAlbedoMean( mean[ 0 ] * c.r, mean[ 1 ] * c.g, mean[ 2 ] * c.b );
+
+			}
 			m.side = THREE.FrontSide;
 			return m;
 
