@@ -366,7 +366,7 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 			slider( 'Width', { min: 0.25, max: 4, value: params.widthScale.value, format: ( v ) => v.toFixed( 2 ) + '×', onInput: ( v ) => params.widthScale.value = v } ),
 			slider( 'Shine', { min: 0, max: 1, value: params.shine.value, onInput: ( v ) => params.shine.value = v } ),
 			scalp ? slider( 'Density', { min: 0.05, max: 1, value: layer.density, format: ( v ) => Math.round( v * 100 ) + '%', onInput: ( v ) => layer.density = v } ) : null,
-			scalp ? toggle( 'Distance LOD', { value: layer.lod, onChange: ( v ) => layer.lod = v } ) : null,
+			toggle( 'Distance LOD', { value: layer.lod, onChange: ( v ) => layer.lod = v } ),
 			scalp ? null : toggle( 'Follow face', { value: layer.followMorphs, onChange: async ( v ) => {
 
 				await layer.setFollowMorphs( v );

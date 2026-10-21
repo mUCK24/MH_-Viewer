@@ -7,7 +7,9 @@ import { hairParams, browParams, beardParams, mustacheParams } from './hair/Hair
  * backdrop, materials, hair, post processing, animation), so it can be saved to
  * Settings/<Model>.json and re-applied when that character loads.
  */
-export const SETTINGS_VERSION = 1;
+// 2: facial grooms (brows / beard / moustache) got a Distance LOD toggle; in version 1 files their
+// `lod: false` was just the old built-in default (no UI), so it isn't applied
+export const SETTINGS_VERSION = 2;
 
 const POST_UNIFORMS = [ 'bloomStrength', 'vignette', 'grain', 'focalLength', 'bokehScale', 'sharpness', 'saturation', 'hue', 'contrast' ];
 const GROOM_UNIFORMS = [ 'color', 'tipColor', 'tipBlend', 'variation', 'widthScale', 'shine' ];
@@ -46,7 +48,7 @@ function captureGroom( layer, params ) {
 
 }
 
-async function applyGroom( layer, params, g ) {
+async function applyGroom( layer, params, g, { applyLod = true } = {} ) {
 
 	if ( ! layer || ! g ) return;
 	if ( g.groom && g.groom !== layer.current?.name ) {
@@ -61,7 +63,7 @@ async function applyGroom( layer, params, g ) {
 	if ( g.melanin !== undefined ) layer.melanin = g.melanin;
 	if ( g.redness !== undefined ) layer.redness = g.redness;
 	if ( g.density !== undefined ) layer.density = g.density;
-	if ( g.lod !== undefined ) layer.lod = g.lod;
+	if ( g.lod !== undefined && applyLod ) layer.lod = g.lod;
 	// explicit colours win over melanin (they may have been picked by hand)
 	loadUniforms( params, Object.fromEntries( GROOM_UNIFORMS.map( ( k ) => [ k, g[ k ] ] ) ) );
 
@@ -156,9 +158,10 @@ export async function applySettings( viewer, s, { animations = [], faceAnimation
 	}
 
 	await applyGroom( hair, hairParams, s.hair );
-	await applyGroom( hair?.brows, browParams, s.brows );
-	await applyGroom( hair?.beard, beardParams, s.beard );
-	await applyGroom( hair?.mustache, mustacheParams, s.mustache );
+	const facialLod = { applyLod: ( s.version ?? 1 ) >= 2 };
+	await applyGroom( hair?.brows, browParams, s.brows, facialLod );
+	await applyGroom( hair?.beard, beardParams, s.beard, facialLod );
+	await applyGroom( hair?.mustache, mustacheParams, s.mustache, facialLod );
 
 	if ( s.post ) {
 

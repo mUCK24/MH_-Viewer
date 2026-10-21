@@ -326,7 +326,7 @@ export class Viewer {
 	frame( time ) {
 
 		this.clock.update( time );
-		const dt = Math.min( this.clock.getDelta(), 0.1 );
+		const dt = Math.min( Math.max( this.clock.getDelta(), 0 ), 0.1 ); // never negative (a late, out-of-order timestamp)
 		const t = this.clock.getElapsed();
 
 		if ( this.camAnim ) {

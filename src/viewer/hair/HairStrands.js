@@ -46,6 +46,9 @@ function groomParams( { color, tipColor, tipBlend, variation, shine, minPixels =
 		widthScale: uniform( 1 ),
 		shine: uniform( shine ),
 		lodWidth: uniform( 1 ),
+		// LOD: strands drawn (fractional); the last lodFade strands before it fade out instead of popping
+		lodCount: uniform( 1e9 ),
+		lodFade: uniform( 1 ),
 		// minimum ribbon width on screen (pixels); thinner strands are drawn this wide with less coverage
 		minPixels: uniform( minPixels ),
 		...frameParams
@@ -450,7 +453,10 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 		const offset = B.mul( side ).mul( drawWidth.mul( 0.5 ) );
 		this.positionNode = p.add( modelWorldMatrixInverse.mul( vec4( offset, 0 ) ).xyz );
 
-		const coverage = varying( width.div( drawWidth ).clamp( 0, 1 ), 'vHairCoverage' );
+		// LOD fade: strands are stored shuffled and drawn as a prefix; the ones just below the cut-off
+		// fade out by coverage, so a moving strand count (zoom, idle sway) never pops strands on / off
+		const lodFade = params.lodCount.sub( strandId.toFloat() ).div( params.lodFade ).clamp( 0, 1 );
+		const coverage = varying( width.div( drawWidth ).clamp( 0, 1 ).mul( lodFade ), 'vHairCoverage' );
 		const rand = varying( hash( strandId ), 'vHairRand' );
 		const tv = varying( t, 'vHairT' );
 
@@ -562,10 +568,15 @@ export class HairStrands {
 		this.melanin = defaults.melanin; // the default colours sit at these melanin values, redness 0
 		this.redness = 0;
 		this.tipLighten = defaults.tipLighten;
-		this.lod = ! facial; // small facial grooms look patchy when decimated
 		this.followMorphs = facial; // roots follow the head mesh blendshapes
-		this.lodFloor = 0.08; // never fewer than 8% of the strands
-		this.lodBias = 1.5; // > 1 keeps more (finer) strands than the pure coverage match
+		// Coverage-preserving LOD (see update). Scalp hair: lodBias 1.5 keeps each drawn strand at
+		// ~2/3 coverage. Facial hair is finer and sparser: lodBias 8 only starts thinning it once a
+		// strand would cover less than ~1/8 of a pixel (beard: all strands up close, ~90 % at 1 m in a
+		// 768 px tall view), where it would otherwise drop to a few % of a pixel and sparkle when
+		// zoomed out (TRAA can't settle such rare samples).
+		this.lod = true;
+		this.lodFloor = facial ? 0.15 : 0.08; // never fewer than this fraction of the strands
+		this.lodBias = facial ? 8 : 1.5; // > 1 keeps more (finer) strands than the pure coverage match
 		this.current = null; // catalog entry
 		this.mesh = null;
 		this.hair = null;
@@ -1040,14 +1051,28 @@ export class HairStrands {
 
 		}
 
-		const f = Math.min( 1, fraction * this.density );
+		// ease the LOD (idle sway / zoom would otherwise move the cut-off every frame)
+		const now = performance.now();
+		const dt = this._lodTime ? Math.min( 0.25, ( now - this._lodTime ) / 1000 ) : 1;
+		this._lodTime = now;
+		if ( ! Number.isFinite( fraction ) ) fraction = 1; // e.g. a camera with no valid position yet
+		if ( ! Number.isFinite( this._lodFraction ) ) this._lodFraction = fraction;
+		this._lodFraction += ( fraction - this._lodFraction ) * ( 1 - Math.exp( - dt * 4 ) );
+		fraction = this._lodFraction;
+
 		const hair = this.hair;
-		this.drawn = Math.max( 1, Math.round( hair.count * f ) );
+		const count = hair.count * Math.min( 1, fraction * this.density );
+		const fade = count < hair.count ? Math.max( 1, count * 0.08 ) : 1;
+		this.drawn = Math.min( hair.count, Math.max( 1, Math.ceil( count ) ) );
+		this.params.lodCount.value = count < hair.count ? count : 1e9;
+		this.params.lodFade.value = fade;
 		const g = this.mesh.geometry;
 		if ( g.isInstancedBufferGeometry ) g.instanceCount = this.drawn;
 		else g.setDrawRange( 0, this.drawn * ( hair.points - 1 ) * 6 );
-		// fewer strands: wider strands keep the same total coverage (only LOD, not the density control)
-		this.params.lodWidth.value = 1 / fraction;
+		// fewer strands: wider strands keep the same total coverage (only LOD, not the density control);
+		// the fade band only counts half
+		const effective = count < hair.count ? Math.max( 1, count - fade / 2 ) / ( hair.count * this.density ) : fraction;
+		this.params.lodWidth.value = 1 / Math.max( effective, this.lodFloor * 0.5 );
 
 	}
 
