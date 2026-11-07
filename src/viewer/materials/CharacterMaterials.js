@@ -3,6 +3,7 @@ import { SkinMaterial, skinInfo } from './SkinMaterial.js';
 import { EyeMaterial, prepareEyeGeometry } from './EyeMaterial.js';
 import { buildHairCardMaterial, addClipLayers } from '../hair/HairCards.js';
 import { ClothMaterial } from './ClothMaterial.js';
+import { TeethMaterial, bindMouthCavity } from './TeethMaterial.js';
 
 /** Mean of one channel of a texture (0-1), read from a 64x64 downsample. */
 function textureChannelMean( tex, channel ) {
@@ -143,7 +144,7 @@ function simpleEyeMaterial( p ) {
 
 }
 
-function buildMaterial( role, src ) {
+function buildMaterial( role, src, geometry = null ) {
 
 	const p = baseParams( src );
 
@@ -221,6 +222,7 @@ function buildMaterial( role, src ) {
 
 		case 'mouth': {
 
+			if ( geometry && /teeth|tooth|mouth/i.test( `${src.name} ${src.map?.name ?? ''}` ) ) return new TeethMaterial( p, geometry );
 			const m = new THREE.MeshPhysicalNodeMaterial( p );
 			m.roughness = 0.28;
 			m.metalness = 0;
@@ -296,7 +298,7 @@ export function upgradeCharacter( root, { maxAnisotropy = 8 } = {} ) {
 			if ( cache.has( src ) ) return cache.get( src );
 
 			const role = classifyMaterial( src );
-			const mat = role === 'hidden' ? null : buildMaterial( role, src );
+			const mat = role === 'hidden' ? null : buildMaterial( role, src, geo );
 
 			if ( mat ) {
 
@@ -349,6 +351,7 @@ export function upgradeCharacter( root, { maxAnisotropy = 8 } = {} ) {
 	} );
 
 	addClipLayers( root );
+	bindMouthCavity( root );
 	return { byRole, materials };
 
 }

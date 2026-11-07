@@ -3,8 +3,9 @@ import {
 	BRDF_GGX, BRDF_Lambert, F_Schlick,
 	diffuseContribution, specularColorBlended, roughness,
 	normalView, normalViewGeometry, positionViewDirection,
-	uniform, vec3, float, mix, materialRoughness, materialColor
+	uniform, vec3, float, mix, materialRoughness, materialColor, varying, textureLoad, ivec2, vertexIndex
 } from 'three/tsl';
+import { teethParams } from './TeethMaterial.js';
 
 /**
  * Real-time skin approximation in the spirit of Unreal's Subsurface Profile shading model,
@@ -101,7 +102,7 @@ class SkinLightingModel extends PhysicalLightingModel {
 		const spec1 = BRDF_GGX( { lightDirection, f0: specularColorBlended, f90: float( 1 ), roughness: r1 } );
 		const spec = mix( spec1, spec0, p.lobeMix );
 
-		reflectedLight.directSpecular.addAssign( dotNL.mul( lightColor ).mul( spec ).mul( p.specular ) );
+		reflectedLight.directSpecular.addAssign( dotNL.mul( lightColor ).mul( spec ).mul( p.specular ).mul( this.cavity ?? float( 1 ) ) );
 
 		// --- back scatter (thin regions lit from behind)
 		const scatterDir = lightDirection.add( Ng.mul( 0.25 ) ).normalize();
@@ -141,6 +142,23 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
 
 	}
 
+	/**
+	 * Darkens the mouth bag (see bindMouthCavity in TeethMaterial.js): `tex` holds a darkness per
+	 * vertex (0 = none), scaled by the Teeth "Mouth shadow" control, on colour and specular.
+	 */
+	setMouthCavity( tex ) {
+
+		const W = tex.image.width;
+		const d = varying( textureLoad( tex, ivec2( vertexIndex.mod( W ), vertexIndex.div( W ) ) ).r, 'vMouthCavity' );
+		const cavity = d.mul( teethParams.mouthShadow ).mul( 0.94 ).oneMinus();
+		this.colorNode = this.colorNode.mul( cavity );
+		// highlights (direct and environment) fade faster: the wet mouth bag is seen at grazing angles
+		this.cavity = cavity.mul( cavity );
+		this.aoNode = this.cavity;
+		this.needsUpdate = true;
+
+	}
+
 	/** Average albedo (linear RGB, before the gain) that the contrast control pivots around. */
 	setAlbedoMean( r, g, b ) {
 
@@ -150,7 +168,9 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
 
 	setupLightingModel() {
 
-		return new SkinLightingModel( false, this.useSheen, false, false, false, false );
+		const model = new SkinLightingModel( false, this.useSheen, false, false, false, false );
+		model.cavity = this.cavity ?? null; // mouth bag darkening (setMouthCavity)
+		return model;
 
 	}
 

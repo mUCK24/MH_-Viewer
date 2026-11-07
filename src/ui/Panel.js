@@ -5,6 +5,7 @@ import { skinParams, skinInfo } from '../viewer/materials/SkinMaterial.js';
 import { hairParams, browParams, beardParams, mustacheParams } from '../viewer/hair/HairStrands.js';
 import { eyeParams } from '../viewer/materials/EyeMaterial.js';
 import { clothParams } from '../viewer/materials/ClothMaterial.js';
+import { teethParams } from '../viewer/materials/TeethMaterial.js';
 
 const h = ( tag, attrs = {}, ...children ) => {
 
@@ -565,6 +566,13 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				slider( 'Iris caustic', { min: 0, max: 1, value: eyeParams.irisConcavity.value, onInput: ( v ) => eyeParams.irisConcavity.value = v } ),
 				slider( 'Cornea gloss', { min: 0, max: 1, value: 1 - eyeParams.corneaRoughness.value / 0.3, onInput: ( v ) => eyeParams.corneaRoughness.value = ( 1 - v ) * 0.3 } ),
 				toggle( 'Refraction', { value: eyeParams.refraction.value > 0.5, onChange: ( v ) => eyeParams.refraction.value = v ? 1 : 0 } )
+			),
+
+			section( 'Teeth',
+				slider( 'Brightness', { min: 0.3, max: 2, value: teethParams.brightness.value, onInput: ( v ) => teethParams.brightness.value = v } ),
+				slider( 'Whiteness', { min: 0, max: 1, value: teethParams.whiteness.value, onInput: ( v ) => teethParams.whiteness.value = v } ),
+				slider( 'Gloss', { min: 0, max: 1, value: teethParams.gloss.value, onInput: ( v ) => teethParams.gloss.value = v } ),
+				slider( 'Mouth shadow', { min: 0, max: 1, value: teethParams.mouthShadow.value, onInput: ( v ) => teethParams.mouthShadow.value = v } )
 			),
 
 			section( 'Cloth',

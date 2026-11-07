@@ -31,7 +31,7 @@ in the project uses alpha blending for hair.
 | eyeOcclusion | occlusion, tearline | black multiply overlay |
 | hairCard | lash, brow, hair, beard, goatee…; or a blend / mask material whose colour texture is `T_Hair_C`, `T_Facial_*` | cards: `HairCardMaterial` (below); lashes / peach fuzz: MeshPhysical, alphaHash, double-sided |
 | eye | eye, iris, cornea, sclera | `EyeMaterial` (falls back to a clearcoat material) |
-| mouth | teeth, tongue… | MeshPhysical |
+| mouth | teeth, tongue… | `TeethMaterial` (teeth / mouth atlas; below), else MeshPhysical |
 | skin | skin, head, face, body… | `SkinMaterial` |
 | surface | anything else | `ClothMaterial` (opaque / masked, non-metal; below); metal or transparent: MeshPhysical |
 
@@ -96,6 +96,27 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
   (barycentric, via a 5 mm spatial grid). When `morphTargetInfluences` change, the bound vertices' morph deltas are summed on
   the CPU, and per strand an offset + the triangle frame's rotation quaternion + rest root go into
   an RGBA32F `DataTexture` (3 texels/strand) that the vertex shader reads with `textureLoad`.
+
+## Teeth and mouth (`src/viewer/materials/TeethMaterial.js`)
+
+The MetaHuman mouth mesh (teeth, gums, tongue, palate; colour map only, no normals in the file) sat in
+a fully lit, fully reflective "cavity": the teeth looked like polished gold.
+
+* **Cavity occlusion:** depth into the mouth along +z on the rest pose (front of the incisors = 0).
+  Colour falls off from the incisors to near black half way back. Highlights get the square of that,
+  times a lip factor, times a grazing-angle damp.
+* **Enamel vs soft tissue,** per texel in linear colour: min/max > 0.3–0.42, luminance > 0.03–0.12 and
+  g/r > 0.6–0.7 (enamel ~0.75; pale gum patches are pink, ~0.5). Enamel is satin and whitened towards
+  ivory ("Whiteness"); gums and tongue are a little rougher, with a much weaker highlight.
+* **The head's mouth (`bindMouthCavity`):** the skin material darkens a per-vertex texture
+  (`setMouthCavity`) on colour, direct specular and AO. It covers the mouth bag (the MetaHuman head UV
+  islands at the top corners, u < 0.12 or > 0.88, v < 0.08, round the teeth) and the lips' inner wet
+  faces (face island; in front of the incisors, |n.y| > 0.6, n.z < 0.25). Their grazing reflection was
+  the "silver rim" round the teeth.
+* **Debugging tip:** to find which mesh a highlight is on, paint a material with a flat `outputNode`
+  colour, or match the frame's pixels to `getVertexPosition()` projections. CPU raycasts don't follow
+  the animated pose.
+* The Look tab's **Teeth** section has Brightness, Whiteness, Gloss and Mouth shadow, saved as `teeth`.
 
 ## Cloth (`src/viewer/materials/ClothMaterial.js`)
 
