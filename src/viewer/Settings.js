@@ -111,6 +111,7 @@ export function captureSettings( viewer ) {
 			expression: ch.expressionName ?? 'neutral',
 			jawOpen: ch.expressionTarget?.jawOpen ?? 0,
 			turntableSpeed: viewer.turntableSpeed,
+			fov: viewer.camera.fov,
 			skinNormalStrength: ch.skinNormalStrength
 		},
 		skin: dumpUniforms( skinParams ),
@@ -173,6 +174,7 @@ export async function applySettings( viewer, s, { animations = [], faceAnimation
 		if ( C.expression ) ch.setExpression( C.expression );
 		if ( C.jawOpen !== undefined ) ch.setMorph( 'jawOpen', C.jawOpen );
 		if ( C.turntableSpeed !== undefined ) viewer.turntableSpeed = C.turntableSpeed;
+		if ( C.fov !== undefined ) viewer.setFov( C.fov );
 		if ( C.skinNormalStrength !== undefined ) ch.setSkinNormalStrength( C.skinNormalStrength );
 
 	}

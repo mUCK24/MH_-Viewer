@@ -68,7 +68,12 @@ export function prepareEyeGeometry( geometry ) {
 	for ( let i = 0; i < n; i ++ ) cx += pos.getX( i ) / n;
 	const groups = [ [], [] ];
 	for ( let i = 0; i < n; i ++ ) groups[ pos.getX( i ) < cx ? 0 : 1 ].push( i );
-	const eyes = groups.filter( ( g ) => g.length > 16 );
+	// some exports hold one eyeball per mesh: the two halves then touch at the centre instead of
+	// being an eye width apart, and splitting them gives each half its own (wrong) iris
+	const span = ( ids ) => ids.reduce( ( [ lo, hi ], i ) => [ Math.min( lo, pos.getX( i ) ), Math.max( hi, pos.getX( i ) ) ], [ Infinity, - Infinity ] );
+	const [ , leftMax ] = span( groups[ 0 ] ), [ rightMin, rightMax ] = span( groups[ 1 ] );
+	const separate = rightMin - leftMax > 0.25 * ( rightMax - rightMin );
+	const eyes = ( separate ? groups : [ groups[ 0 ].concat( groups[ 1 ] ) ] ).filter( ( g ) => g.length > 16 );
 	if ( ! eyes.length ) return false;
 
 	const tangent = new Float32Array( n * 4 );

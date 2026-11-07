@@ -195,6 +195,21 @@ export class Viewer {
 
 	}
 
+	/**
+	 * Vertical field of view (degrees). The camera dollies along its view line so the subject keeps
+	 * its size on screen: only the perspective changes (wide = closer, telephoto = flatter).
+	 */
+	setFov( fov ) {
+
+		const cam = this.camera, target = this.controls.target;
+		const k = Math.tan( cam.fov * Math.PI / 360 ) / Math.tan( fov * Math.PI / 360 );
+		cam.position.sub( target ).multiplyScalar( k ).add( target );
+		cam.fov = fov;
+		cam.updateProjectionMatrix();
+		this.controls.update();
+
+	}
+
 	/** Camera shots: 'body', 'upper', 'face'. */
 	frameShot( shot, instant = false ) {
 

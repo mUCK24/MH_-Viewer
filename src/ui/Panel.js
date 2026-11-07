@@ -521,7 +521,8 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				ch.morphIndex.size ? h( 'div', { class: 'row' }, h( 'label', {}, 'Expression' ),
 					chips( Object.keys( EXPRESSIONS ).map( ( k ) => [ k, k[ 0 ].toUpperCase() + k.slice( 1 ) ] ), { value: ch.expressionName ?? 'neutral', onPick: ( k ) => ch.setExpression( k ) } ) ) : null,
 				ch.morphIndex.size ? slider( 'Jaw open', { min: 0, max: 1, value: ch.expressionTarget?.jawOpen ?? 0, onInput: ( v ) => ch.setMorph( 'jawOpen', v ) } ) : null,
-				slider( 'Turntable', { min: - 40, max: 40, step: 1, value: viewer.turntableSpeed, format: ( v ) => v + '°/s', onInput: ( v ) => viewer.turntableSpeed = v } )
+				slider( 'Turntable', { min: - 40, max: 40, step: 1, value: viewer.turntableSpeed, format: ( v ) => v + '°/s', onInput: ( v ) => viewer.turntableSpeed = v } ),
+				slider( 'Camera FOV', { min: 8, max: 60, step: 1, value: Math.round( viewer.camera.fov ), format: ( v ) => v + '°', onInput: ( v ) => viewer.setFov( v ) } )
 			),
 
 			section( 'Skin',
