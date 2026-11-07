@@ -7,18 +7,17 @@ import { skinParams } from './viewer/materials/SkinMaterial.js';
 import { eyeParams } from './viewer/materials/EyeMaterial.js';
 import { DEFAULTS } from './viewer/defaults.js';
 import { captureSettings, applySettings } from './viewer/Settings.js';
+import characterLibrary from 'virtual:character-library';
 
 const $ = ( id ) => document.getElementById( id );
 
-// Every .glb/.gltf in /Models is picked up automatically.
+// Every .glb/.gltf in /Models is picked up automatically, plus (dev server) the full version of
+// every character in the external library (vite.config.js, CHARACTER_LIBRARY), which wins on a
+// name clash.
 const found = import.meta.glob( '../Models/*.{glb,gltf}', { query: '?url', import: 'default', eager: true } );
-const models = Object.entries( found )
-	.map( ( [ path, url ] ) => {
-
-		const file = path.split( '/' ).pop().replace( /\.(glb|gltf)$/i, '' );
-		return { url, file, name: file.replace( /[_-]+/g, ' ' ) };
-
-	} )
+const byFile = new Map( Object.entries( found ).map( ( [ path, url ] ) => [ path.split( '/' ).pop().replace( /\.(glb|gltf)$/i, '' ), url ] ) );
+for ( const { file, url } of characterLibrary ) byFile.set( file, url );
+const models = [ ...byFile ].map( ( [ file, url ] ) => ( { url, file, name: file.replace( /[_-]+/g, ' ' ) } ) )
 	.sort( ( a, b ) => a.name.localeCompare( b.name ) );
 
 // Body animations live in /Animations; DEFAULTS.idleAnimation picks the idle by file name.

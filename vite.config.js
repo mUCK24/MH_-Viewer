@@ -76,8 +76,88 @@ function settingsWriter() {
 
 }
 
+/**
+ * Dev only: an external character library, one character per folder (e.g. the MH2Web viewer's
+ * public/ folder). Each folder's full .glb (not *_Lite.glb) is listed by `virtual:character-library`
+ * and served from /__characters/<folder>/<file>. Folders without a full .glb, or whose
+ * character.json says `hidden`, are skipped. Set CHARACTER_LIBRARY to use another folder.
+ * A static build lists nothing (the library is several GB); it uses Models/ only.
+ */
+const CHARACTER_LIBRARY = process.env.CHARACTER_LIBRARY || 'O:/Projects/MH2Web/viewer/public';
+
+function characterLibrary() {
+
+	const id = 'virtual:character-library';
+	let serve = false;
+
+	function scan() {
+
+		if ( ! serve || ! fs.existsSync( CHARACTER_LIBRARY ) ) return [];
+		const list = [];
+		for ( const dir of fs.readdirSync( CHARACTER_LIBRARY, { withFileTypes: true } ) ) {
+
+			if ( ! dir.isDirectory() || dir.name === 'Animations' ) continue;
+			const folder = path.join( CHARACTER_LIBRARY, dir.name );
+			const meta = path.join( folder, 'character.json' );
+			if ( fs.existsSync( meta ) ) {
+
+				try {
+
+					if ( JSON.parse( fs.readFileSync( meta, 'utf8' ) ).hidden ) continue;
+
+				} catch { /* unreadable metadata: just list the glb */ }
+
+			}
+
+			const full = fs.readdirSync( folder ).filter( ( f ) => /\.glb$/i.test( f ) && ! /_lite\.glb$/i.test( f ) );
+			if ( full.length === 0 ) continue;
+			// prefer <folder>.glb when a folder holds several
+			const file = full.find( ( f ) => f.toLowerCase() === dir.name.toLowerCase() + '.glb' ) ?? full[ 0 ];
+			list.push( { file: dir.name, url: `/__characters/${encodeURIComponent( dir.name )}/${encodeURIComponent( file )}` } );
+
+		}
+
+		return list;
+
+	}
+
+	return {
+		name: 'character-library',
+		configResolved( config ) {
+
+			serve = config.command === 'serve';
+
+		},
+		resolveId( source ) {
+
+			if ( source === id ) return '\0' + id;
+
+		},
+		load( resolved ) {
+
+			if ( resolved === '\0' + id ) return `export default ${JSON.stringify( scan() )};`;
+
+		},
+		configureServer( server ) {
+
+			const root = path.resolve( CHARACTER_LIBRARY );
+			server.middlewares.use( '/__characters', ( req, res, next ) => {
+
+				const file = path.resolve( root, '.' + decodeURIComponent( new URL( req.url, 'http://x' ).pathname ) );
+				if ( ! file.startsWith( root + path.sep ) || ! /\.glb$/i.test( file ) || ! fs.existsSync( file ) ) return next();
+				res.setHeader( 'Content-Type', 'model/gltf-binary' );
+				res.setHeader( 'Content-Length', fs.statSync( file ).size );
+				fs.createReadStream( file ).pipe( res );
+
+			} );
+
+		}
+	};
+
+}
+
 export default defineConfig( {
-	plugins: [ settingsWriter() ],
+	plugins: [ settingsWriter(), characterLibrary() ],
 	// Models/*.glb are discovered with import.meta.glob and emitted as hashed assets.
 	assetsInclude: [ '**/*.glb', '**/*.gltf', '**/*.fbx' ],
 	build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
