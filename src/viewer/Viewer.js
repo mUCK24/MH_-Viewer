@@ -6,6 +6,7 @@ import { PostFX } from './PostFX.js';
 import { Character } from './Character.js';
 import { applySkinLook } from './materials/SkinMaterial.js';
 import { HairStrands } from './hair/HairStrands.js';
+import { HairCards } from './hair/HairCards.js';
 import { DEFAULTS } from './defaults.js';
 
 export const QUALITY = {
@@ -92,6 +93,7 @@ export class Viewer {
 
 		this.character = new Character( renderer );
 		this.hair = new HairStrands( this );
+		this.hairCards = new HairCards();
 
 		this.resizeObserver = new ResizeObserver( () => this.resize() );
 		this.resizeObserver.observe( this.container );
@@ -146,6 +148,7 @@ export class Viewer {
 		try {
 
 			this.emit( 'loading', { name, progress: 1, text: 'Loading hair…' } );
+			this.hairCards.bindCharacter( ch );
 			await this.hair.bindCharacter( ch, name );
 
 		} catch ( e ) {
@@ -358,6 +361,7 @@ export class Viewer {
 		}
 
 		this.hair.update( this.camera, this.renderer );
+		this.hairCards.update();
 		this.post.render( t );
 		this.emit( 'frame', dt );
 

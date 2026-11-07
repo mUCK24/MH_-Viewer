@@ -289,7 +289,7 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 	} );
 
 	const tabs = () => h( 'div', { class: 'tabs', role: 'tablist' },
-		[ [ 'look', 'Look' ], [ 'animation', 'Animation' ] ].map( ( [ k, label ] ) => h( 'button', {
+		[ [ 'look', 'Look' ], [ 'hair', 'Hair' ], [ 'animation', 'Animation' ] ].map( ( [ k, label ] ) => h( 'button', {
 			role: 'tab', 'aria-selected': tab === k ? 'true' : 'false', class: tab === k ? 'active' : undefined,
 			onclick: () => show( k )
 		}, label ) ) );
@@ -306,7 +306,8 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 
 	const render = () => {
 
-		el.replaceChildren( tabs(), ...( tab === 'animation' ? renderAnimation() : renderLook() ).filter( Boolean ) );
+		const content = tab === 'animation' ? renderAnimation() : tab === 'hair' ? renderHair() : renderLook();
+		el.replaceChildren( tabs(), ...content.filter( Boolean ) );
 
 	};
 
@@ -316,7 +317,7 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 
 	viewer.on( 'frame', () => {
 
-		if ( tab !== 'look' || el.hidden ) return;
+		if ( tab !== 'hair' || el.hidden ) return;
 		for ( const [ layer, info ] of groomInfo ) if ( info.isConnected ) info.textContent = groomText( layer );
 
 	} );
@@ -382,6 +383,59 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 	const browSection = () => groomSection( 'Eyebrows', hair.brows, browParams );
 	const beardSection = () => groomSection( 'Beard', hair.beard, beardParams );
 	const mustacheSection = () => groomSection( 'Moustache', hair.mustache, mustacheParams );
+
+	// ---- Hair cards (the character's own clip + blend card meshes, HairCards.js) ---------
+	const cards = viewer.hairCards;
+	const cardSection = ( title, set ) => {
+
+		if ( ! set.meshes.length ) return null;
+		const P = set.params;
+		const shown = set.meshes.some( ( o ) => o.visible );
+		const sourceRow = select( 'Colour', { options: { 0: 'Texture', 1: 'Melanin' }, value: String( P.colorSource.value ), onChange: ( v ) => P.colorSource.value = Number( v ) } );
+		const setMelanin = ( m, r ) => {
+
+			cards.setMelanin( set, m, r );
+			// moving a melanin slider switches to melanin colour
+			P.colorSource.value = 1;
+			sourceRow.select.value = '1';
+
+		};
+
+		return section( title,
+			shown ? null : h( 'p', { class: 'hint' }, 'Hidden while the strand groom below is on.' ),
+			sourceRow,
+			slider( 'Melanin', { min: 0, max: 1, value: set.melanin, onInput: ( v ) => setMelanin( v, set.redness ) } ),
+			slider( 'Redness', { min: 0, max: 1, value: set.redness, onInput: ( v ) => setMelanin( set.melanin, v ) } ),
+			colorRow( 'Tint', P.tint.value, ( v ) => P.tint.value.set( v ) ),
+			slider( 'Brightness', { min: 0.2, max: 4, value: P.brightness.value, onInput: ( v ) => P.brightness.value = v } ),
+			slider( 'Specular', { min: 0, max: 0.5, value: P.specular.value, onInput: ( v ) => P.specular.value = v } ),
+			slider( 'Shine', { min: 0, max: 1, value: P.shine.value, onInput: ( v ) => P.shine.value = v } ),
+			slider( 'Strand jitter', { min: 0, max: 1, value: P.jitter.value, onInput: ( v ) => P.jitter.value = v } ),
+			slider( 'Volume', { min: 0, max: 1, value: P.volume.value, onInput: ( v ) => P.volume.value = v } ),
+			toggle( 'Clip layer', { value: set.clipLayer, onChange: ( v ) => cards.setLayer( set, 'clip', v ) } ),
+			slider( 'Clip threshold', { min: 0.02, max: 0.95, value: P.clip.value, onInput: ( v ) => P.clip.value = v } ),
+			toggle( 'Blend layer', { value: set.blendLayer, onChange: ( v ) => cards.setLayer( set, 'blend', v ) } ),
+			slider( 'Blend coverage', { min: 0, max: 2, value: P.coverage.value, onInput: ( v ) => P.coverage.value = v } ),
+			h( 'p', { class: 'hint' }, `${set.meshes.length} card meshes · alpha-clip core + alpha-blend strand ends, strand shading` )
+		);
+
+	};
+
+	// ---- Hair tab ------------------------------------------------------------------
+	const renderHair = () => {
+
+		const list = [
+			cardSection( 'Hair cards', cards.sets.hair ),
+			cardSection( 'Facial hair cards', cards.sets.facial ),
+			hairSection(),
+			browSection(),
+			beardSection(),
+			mustacheSection()
+		];
+		if ( ! list.some( Boolean ) ) list.push( section( 'Hair', h( 'p', { class: 'hint' }, 'This character has no hair cards or strand groom.' ) ) );
+		return list;
+
+	};
 
 	// ---- per-character settings (save / reset / export / import) ---------------------
 	const settingsFile = h( 'input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
@@ -510,11 +564,6 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				slider( 'Cornea gloss', { min: 0, max: 1, value: 1 - eyeParams.corneaRoughness.value / 0.3, onInput: ( v ) => eyeParams.corneaRoughness.value = ( 1 - v ) * 0.3 } ),
 				toggle( 'Refraction', { value: eyeParams.refraction.value > 0.5, onChange: ( v ) => eyeParams.refraction.value = v ? 1 : 0 } )
 			),
-
-			hairSection(),
-			browSection(),
-			beardSection(),
-			mustacheSection(),
 
 			section( 'Post processing',
 				postRows.ao = select( 'Indirect', { options: { off: 'Off', gtao: 'GTAO (ambient occlusion)', ssgi: 'SSGI (bounce light)' }, value: post.settings.ao, onChange: ( v ) => post.set( 'ao', v ) } ),

@@ -29,7 +29,7 @@ in the project uses alpha blending for hair.
 | --- | --- | --- |
 | hidden | hide, proxy, collision | mesh hidden |
 | eyeOcclusion | occlusion, tearline | black multiply overlay |
-| hairCard | lash, brow, hair, beard… | MeshPhysical, alphaHash, double-sided |
+| hairCard | lash, brow, hair, beard, goatee…; or a blend / mask material whose colour texture is `T_Hair_C`, `T_Facial_*` | cards: `HairCardMaterial` (below); lashes / peach fuzz: MeshPhysical, alphaHash, double-sided |
 | eye | eye, iris, cornea, sclera | `EyeMaterial` (falls back to a clearcoat material) |
 | mouth | teeth, tongue… | MeshPhysical |
 | skin | skin, head, face, body… | `SkinMaterial` |
@@ -96,6 +96,31 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
   (barycentric, via a 5 mm spatial grid). When `morphTargetInfluences` change, the bound vertices' morph deltas are summed on
   the CPU, and per strand an offset + the triangle frame's rotation quaternion + rest root go into
   an RGBA32F `DataTexture` (3 texels/strand) that the vertex shader reads with `textureLoad`.
+
+## Hair cards (`src/viewer/hair/HairCards.js`)
+
+The MetaHuman exports in the character library (MH2Web `viewer/public`) have no grooms: each card
+haircut is two meshes on the same geometry, an alpha-clip one (`Blind_Clip` / `Clip` / `hair_clip`,
+glTF MASK) and an alpha-blend one (`Blind` / `Blend` / `hair_blend`, BLEND, alpha factor 2-5.6 as a
+coverage boost), sharing `T_Hair_C` (colour + coverage in alpha) and `T_Hair_R` (roughness in G).
+Material names vary, so cards are recognised by the texture name. Facial hair cards
+(`Facial_Beard_*`, `Facial_Goatee_*`, `Facial_Mustache_*`) are blend-only primitives of the head mesh.
+
+* **Clip layer:** opaque, `alphaTestNode` = the set's clip threshold (initialised from the file's
+  cut-off), in the pre-pass (depth, normals, velocity → GTAO / TRAA), casts the shadow.
+* **Blend layer:** transparent, no depth write, drawn after it. It only adds the coverage the clip
+  layer cut away (alpha below the threshold, using the clip material's own alpha boost). Drawing it
+  everywhere turned the cards into smooth sheets with one broad grey highlight.
+* `addClipLayers()` gives blend-only cards a clip copy (same geometry, skeleton and morph weights).
+* **Shading:** the strand `HairLightingModel`. The strand direction comes from screen-space
+  derivatives of position and UV (dP/dv: strands run along V, roots at the top of each atlas tile),
+  so it follows skinning and morphs. The roughness map tilts it per strand ("Strand jitter"). The
+  normal mixes towards a volume normal out from a head-bone-following centre ("Volume").
+  `params.specular` (default 0.08) scales the highlights. Planar cards catch the whole Kajiya-Kay band
+  at once, so the strand groom's strength (1) made dark hair look silver.
+* Two control sets, `cardHairParams` and `cardFacialParams`, on the **Hair** tab (colour from texture or
+  melanin, tint, brightness, specular, shine, jitter, volume, clip / blend switches, clip threshold,
+  blend coverage). They're saved as `cards` in the character settings.
 
 ## Face animation (blendshape curves)
 

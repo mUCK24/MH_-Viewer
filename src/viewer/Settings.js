@@ -48,6 +48,25 @@ function captureGroom( layer, params ) {
 
 }
 
+const CARD_UNIFORMS = [ 'colorSource', 'tint', 'brightness', 'shine', 'specular', 'jitter', 'volume', 'clip', 'coverage' ];
+
+function captureCards( set ) {
+
+	if ( ! set?.meshes.length ) return null;
+	return { melanin: set.melanin, redness: set.redness, clipLayer: set.clipLayer, blendLayer: set.blendLayer, ...dumpUniforms( set.params, CARD_UNIFORMS ) };
+
+}
+
+function applyCards( cards, set, c ) {
+
+	if ( ! set || ! c ) return;
+	cards.setMelanin( set, c.melanin ?? set.melanin, c.redness ?? set.redness );
+	if ( c.clipLayer !== undefined ) cards.setLayer( set, 'clip', c.clipLayer );
+	if ( c.blendLayer !== undefined ) cards.setLayer( set, 'blend', c.blendLayer );
+	loadUniforms( set.params, Object.fromEntries( CARD_UNIFORMS.map( ( k ) => [ k, c[ k ] ] ) ) );
+
+}
+
 async function applyGroom( layer, params, g, { applyLod = true } = {} ) {
 
 	if ( ! layer || ! g ) return;
@@ -100,6 +119,7 @@ export function captureSettings( viewer ) {
 		brows: captureGroom( hair?.brows, browParams ),
 		beard: captureGroom( hair?.beard, beardParams ),
 		mustache: captureGroom( hair?.mustache, mustacheParams ),
+		cards: viewer.hairCards ? { hair: captureCards( viewer.hairCards.sets.hair ), facial: captureCards( viewer.hairCards.sets.facial ) } : null,
 		// on/off switches and values are kept apart (both have a "grain" and a "vignette")
 		post: { settings: { ...post.settings }, uniforms: dumpUniforms( post.uniforms, POST_UNIFORMS ) },
 		animation: {
@@ -162,6 +182,12 @@ export async function applySettings( viewer, s, { animations = [], faceAnimation
 	await applyGroom( hair?.brows, browParams, s.brows, facialLod );
 	await applyGroom( hair?.beard, beardParams, s.beard, facialLod );
 	await applyGroom( hair?.mustache, mustacheParams, s.mustache, facialLod );
+	if ( s.cards && viewer.hairCards ) {
+
+		applyCards( viewer.hairCards, viewer.hairCards.sets.hair, s.cards.hair );
+		applyCards( viewer.hairCards, viewer.hairCards.sets.facial, s.cards.facial );
+
+	}
 
 	if ( s.post ) {
 

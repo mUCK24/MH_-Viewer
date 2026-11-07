@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { SkinMaterial, skinInfo } from './SkinMaterial.js';
 import { EyeMaterial, prepareEyeGeometry } from './EyeMaterial.js';
+import { buildHairCardMaterial, addClipLayers } from '../hair/HairCards.js';
 
 /** Mean of one channel of a texture (0-1), read from a 64x64 downsample. */
 function textureChannelMean( tex, channel ) {
@@ -68,7 +69,7 @@ function skinAlbedoMean( tex ) {
 const ROLE_RULES = [
 	[ 'hidden', /(^|[^a-z])hide|invisible|proxy|collision/i ],
 	[ 'eyeOcclusion', /occlusion|tearline|eye_?edge|eyeshell|eye_?shell/i ],
-	[ 'hairCard', /lash|brow|hair|beard|mustache|moustache|fuzz|peach/i ],
+	[ 'hairCard', /lash|brow|hair|beard|goatee|stubble|sideburn|mustache|moustache|fuzz|peach/i ],
 	[ 'eye', /eye|iris|cornea|sclera/i ],
 	[ 'mouth', /teeth|tooth|tongue|gum|mouth|saliva/i ],
 	[ 'skin', /skin|head|face|body|torso|arm|leg|hand|feet|foot|neck/i ]
@@ -78,6 +79,10 @@ export function classifyMaterial( material ) {
 
 	const name = material.name || '';
 	if ( material.opacity !== undefined && material.opacity < 0.01 && material.transparent ) return 'hidden';
+	// MetaHuman card exports name the materials "Blind" / "Clip" / "Blend": the texture tells (T_Hair_C,
+	// T_Facial_Goatee_L_Wavy_C, ...)
+	const cutOut = material.transparent || material.alphaTest > 0;
+	if ( cutOut && /hair|facial_|beard|goatee|mustache|moustache|brow/i.test( material.map?.name ?? '' ) ) return 'hairCard';
 	for ( const [ role, re ] of ROLE_RULES ) if ( re.test( name ) ) return role;
 	return 'surface';
 
@@ -191,6 +196,11 @@ function buildMaterial( role, src ) {
 
 		case 'hairCard': {
 
+			// cards: two-layer (clip + blend) strand shading, see HairCards.js
+			const card = buildHairCardMaterial( src );
+			if ( card ) return card;
+
+			// lashes, peach fuzz
 			const m = new THREE.MeshPhysicalNodeMaterial( p );
 			m.metalness = 0;
 			m.roughness = Math.max( p.roughness, 0.45 );
@@ -323,9 +333,12 @@ export function upgradeCharacter( root, { maxAnisotropy = 8 } = {} ) {
 		obj.receiveShadow = true;
 		if ( role === 'eyeOcclusion' ) obj.renderOrder = 2;
 		if ( obj.isSkinnedMesh || obj.morphTargetInfluences ) obj.frustumCulled = false;
+		// the blend layer of hair cards is translucent: the clip layer casts the shadow
+		if ( mat.isHairCardMaterial && mat.blend ) obj.castShadow = false;
 
 	} );
 
+	addClipLayers( root );
 	return { byRole, materials };
 
 }

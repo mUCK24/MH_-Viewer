@@ -293,7 +293,7 @@ function buildGeometry( hair, useStorage ) {
 
 // ---- shading -----------------------------------------------------------------------------
 
-class HairLightingModel extends LightingModel {
+export class HairLightingModel extends LightingModel {
 
 	constructor( strand, params ) {
 
@@ -335,7 +335,10 @@ class HairLightingModel extends LightingModel {
 		const sparkle = mix( 0.4, 1.6, rand );
 		const TRT = lobe( float( 0.12 ), expTRT ).mul( 0.035 ).mul( sparkle );
 		const visibility = N.dot( L ).add( 0.35 ).clamp();
-		const spec = vec3( R ).add( albedo.sqrt().mul( TRT ) ).mul( shine.mul( 1.2 ).add( 0.2 ) );
+		// params.specular (optional): overall highlight strength (hair cards are planar, so a whole
+		// card lights up at once where strands would only catch a few highlights)
+		const strength = this.params.specular ?? float( 1 );
+		const spec = vec3( R ).add( albedo.sqrt().mul( TRT ) ).mul( shine.mul( 1.2 ).add( 0.2 ) ).mul( strength );
 		reflectedLight.directSpecular.addAssign( lightColor.mul( spec ).mul( visibility ) );
 
 		// TT: light passing through the strand towards the eye (back-lit rim glow)
@@ -349,7 +352,7 @@ class HairLightingModel extends LightingModel {
 		const { irradiance, radiance, ambientOcclusion, reflectedLight } = builder.context;
 		const albedo = diffuseColor.rgb;
 		reflectedLight.indirectDiffuse.addAssign( irradiance.mul( BRDF_Lambert( { diffuseColor: albedo } ) ) );
-		reflectedLight.indirectSpecular.addAssign( radiance.mul( albedo.sqrt() ).mul( this.params.shine.mul( 0.08 ).add( 0.02 ) ) );
+		reflectedLight.indirectSpecular.addAssign( radiance.mul( albedo.sqrt() ).mul( this.params.shine.mul( 0.08 ).add( 0.02 ) ).mul( this.params.specular ?? float( 1 ) ) );
 		if ( ambientOcclusion ) {
 
 			reflectedLight.indirectDiffuse.mulAssign( ambientOcclusion );
