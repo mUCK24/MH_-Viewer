@@ -116,7 +116,13 @@ a fully lit, fully reflective "cavity": the teeth looked like polished gold.
 * **Debugging tip:** to find which mesh a highlight is on, paint a material with a flat `outputNode`
   colour, or match the frame's pixels to `getVertexPosition()` projections. CPU raycasts don't follow
   the animated pose.
-* The Look tab's **Teeth** section has Brightness, Whiteness, Gloss and Mouth shadow, saved as `teeth`.
+* **Tongue:** its UV island is the atlas' lower left (u < 0.45, v > 0.38).
+  * Colour: its own brightness, plus a palate / upper-teeth shadow on colour, highlight and AO.
+  * Wetness: low roughness, broken up by the papillae (texture luminance over the tongue's mean, rougher,
+    weaker highlight), and a water-like F0.
+* **Gums and tongue:** a red-tinted wrapped diffuse (`TeethLightingModel`), so they look fleshy, not plastic.
+* The Look tab's **Teeth** section has Brightness, Whiteness, Gloss, Mouth shadow, Gum scatter, Tongue
+  bright, Tongue wet and Tongue shadow, saved as `teeth`.
 
 ## Cloth (`src/viewer/materials/ClothMaterial.js`)
 

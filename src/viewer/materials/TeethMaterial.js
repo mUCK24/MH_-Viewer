@@ -1,5 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { texture, uniform, float, vec3, vec4, mix, smoothstep, max, min, luminance, positionGeometry, normalView, positionViewDirection } from 'three/tsl';
+import { PhysicalLightingModel } from 'three/webgpu';
+import {
+	texture, uniform, float, vec3, vec4, mix, smoothstep, max, min, luminance, positionGeometry, normalView, positionViewDirection,
+	uv, select, diffuseContribution, BRDF_Lambert
+} from 'three/tsl';
 
 /**
  * Teeth, gums and tongue (MetaHuman mouth atlas: teeth + gums along the top, tongue and palate
@@ -11,13 +15,79 @@ import { texture, uniform, float, vec3, vec4, mix, smoothstep, max, min, luminan
  *   teeth look like polished metal.
  * - Enamel vs soft tissue, per texel by colour (enamel is pale and unsaturated): satin enamel
  *   (roughness ~0.3, F0 0.04, a whiteness control) and wet gums / tongue.
+ * - Soft tissue (gums, tongue) scatters light: a red-tinted wrapped diffuse like the skin's.
+ * - Tongue (its own UV island, the atlas' lower left): darker, shadowed by the palate and upper
+ *   teeth above it, and wet: low roughness broken up by the papillae (the texture's light speckle,
+ *   rougher) so its highlights sparkle instead of one smooth rubbery sheen; water-like F0 (~0.02).
  */
 export const teethParams = {
 	brightness: uniform( 1 ),
 	whiteness: uniform( 0.4 ), // enamel towards a clean ivory (0 = as painted)
 	gloss: uniform( 0.5 ), // 0 = matte, 1 = wet
-	mouthShadow: uniform( 0.85 ) // darkness at the back of the mouth (0 = none)
+	mouthShadow: uniform( 0.85 ), // darkness at the back of the mouth (0 = none)
+	scatter: uniform( 0.6 ), // soft tissue light bleed (gums, tongue)
+	tongueBrightness: uniform( 0.7 ),
+	tongueWetness: uniform( 0.6 ), // 0 = dry and matte, 1 = glistening
+	tongueShadow: uniform( 0.5 ) // shadow of the palate / upper teeth on the tongue
 };
+
+const SCATTER_TINT = new THREE.Color( 1, 0.32, 0.22 );
+
+class TeethLightingModel extends PhysicalLightingModel {
+
+	constructor( soft, ...flags ) {
+
+		super( ...flags );
+		this.soft = soft;
+
+	}
+
+	direct( input, builder ) {
+
+		super.direct( input, builder );
+
+		// wrapped diffuse on gums / tongue: the extra (N.L + w) / (1 + w) over Lambert, blood-tinted
+		const { lightDirection, lightColor, reflectedLight } = input;
+		const w = teethParams.scatter.mul( this.soft ).mul( 0.6 );
+		const NL = normalView.dot( lightDirection );
+		const extra = NL.add( w ).div( w.add( 1 ) ).clamp().sub( NL.clamp() ).max( 0 );
+		const tint = vec3( SCATTER_TINT.r, SCATTER_TINT.g, SCATTER_TINT.b );
+		reflectedLight.directDiffuse.addAssign( lightColor.mul( extra ).mul( tint ).mul( BRDF_Lambert( { diffuseColor: diffuseContribution } ) ) );
+
+	}
+
+}
+
+/** Mean linear luminance of the tongue island (u < 0.45, v > 0.38) of the mouth atlas. */
+function tongueMeanLuminance( tex ) {
+
+	try {
+
+		const S = 256;
+		const c = new OffscreenCanvas( S, S );
+		const g = c.getContext( '2d' );
+		g.drawImage( tex.image, 0, 0, S, S );
+		const d = g.getImageData( 0, Math.round( S * 0.38 ), Math.round( S * 0.45 ), Math.round( S * 0.62 ) ).data;
+		const lin = ( v ) => ( v /= 255 ) <= 0.04045 ? v / 12.92 : Math.pow( ( v + 0.055 ) / 1.055, 2.4 );
+		let sum = 0, n = 0;
+		for ( let i = 0; i < d.length; i += 4 ) {
+
+			const l = 0.2126 * lin( d[ i ] ) + 0.7152 * lin( d[ i + 1 ] ) + 0.0722 * lin( d[ i + 2 ] );
+			if ( l < 0.01 ) continue; // empty atlas space
+			sum += l;
+			n ++;
+
+		}
+
+		return n > 50 ? sum / n : 0.15;
+
+	} catch {
+
+		return 0.15;
+
+	}
+
+}
 
 const IVORY = new THREE.Color( 0.86, 0.82, 0.74 ); // linear
 
@@ -61,11 +131,19 @@ export class TeethMaterial extends THREE.MeshPhysicalNodeMaterial {
 		// enamel: pale, unsaturated and warm-neutral (g close to r); pale gum patches are pink (linear g / r ~0.5, teeth ~0.75)
 		const enamel = smoothstep( 0.3, 0.42, lo.div( hi.max( 1e-4 ) ) ).mul( smoothstep( 0.03, 0.12, luminance( base ) ) ).mul( smoothstep( 0.6, 0.7, base.g.div( base.r.max( 1e-4 ) ) ) );
 
-		const whitened = mix( base, vec3( IVORY.r, IVORY.g, IVORY.b ).mul( luminance( base ).div( 0.45 ).clamp( 0.3, 1.2 ) ), P.whiteness.mul( enamel ) );
-		this.colorNode = vec4( whitened.mul( P.brightness ).mul( cavity ).clamp( 0, 1 ), 1 );
+		// the tongue's UV island; its papillae are the light speckle of its texture
+		const tongue = select( uv().y.greaterThan( 0.38 ).and( uv().x.lessThan( 0.45 ) ), float( 1 ), float( 0 ) );
+		const tongueMean = params.map ? tongueMeanLuminance( params.map ) : 0.15;
+		const papillae = smoothstep( 0.9, 1.4, luminance( base ).div( tongueMean ) );
+		const tongueLight = mix( float( 1 ), P.tongueBrightness.mul( mix( float( 1 ), float( 0.5 ), P.tongueShadow ) ), tongue );
 
-		// enamel: satin, soft tissue: wet; reflections fade into the cavity
-		const rough = mix( mix( 0.6, 0.32, P.gloss ), mix( 0.65, 0.35, P.gloss ), enamel.oneMinus() );
+		const whitened = mix( base, vec3( IVORY.r, IVORY.g, IVORY.b ).mul( luminance( base ).div( 0.45 ).clamp( 0.3, 1.2 ) ), P.whiteness.mul( enamel ) );
+		this.colorNode = vec4( whitened.mul( P.brightness ).mul( cavity ).mul( tongueLight ).clamp( 0, 1 ), 1 );
+		this.soft = enamel.oneMinus();
+
+		// enamel: satin, gums: moist, tongue: wet with rough papillae; reflections fade into the cavity
+		const tongueRough = mix( mix( 0.55, 0.18, P.tongueWetness ), float( 0.65 ), papillae.mul( 0.7 ) );
+		const rough = mix( mix( mix( 0.6, 0.32, P.gloss ), mix( 0.65, 0.35, P.gloss ), enamel.oneMinus() ), tongueRough, tongue );
 		this.roughnessNode = rough;
 		this.metalnessNode = float( 0 );
 		// Even the front of the mouth only sees a slit of the environment between the lips, and
@@ -73,9 +151,17 @@ export class TeethMaterial extends THREE.MeshPhysicalNodeMaterial {
 		// grazing Fresnel reflection read as a silver band under the teeth.
 		const lips = mix( float( 1 ), float( 0.4 ), P.mouthShadow );
 		const facing = smoothstep( 0.05, 0.5, normalView.dot( positionViewDirection ).abs() );
-		this.specularIntensityNode = cavity.mul( cavity ).mul( lips ).mul( mix( 1, facing, P.mouthShadow ) ).mul( mix( 0.15, 0.6, enamel ) );
-		this.aoNode = cavity.mul( lips );
+		const tongueSpec = mix( 0.15, 0.5, P.tongueWetness ).mul( papillae.mul( 0.6 ).oneMinus() ).mul( mix( float( 1 ), float( 0.5 ), P.tongueShadow ) );
+		const spec = mix( mix( 0.15, 0.6, enamel ), tongueSpec, tongue );
+		this.specularIntensityNode = cavity.mul( cavity ).mul( lips ).mul( mix( 1, facing, P.mouthShadow ) ).mul( spec );
+		this.aoNode = cavity.mul( lips ).mul( mix( float( 1 ), float( 0.6 ), tongue.mul( P.tongueShadow ) ) );
 		this.ior = 1.5;
+
+	}
+
+	setupLightingModel() {
+
+		return new TeethLightingModel( this.soft, this.useClearcoat, this.useSheen, this.useIridescence, this.useAnisotropy, this.useTransmission, this.useDispersion, this.useRetroreflection );
 
 	}
 

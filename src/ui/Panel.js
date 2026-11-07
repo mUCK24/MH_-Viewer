@@ -572,7 +572,11 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				slider( 'Brightness', { min: 0.3, max: 2, value: teethParams.brightness.value, onInput: ( v ) => teethParams.brightness.value = v } ),
 				slider( 'Whiteness', { min: 0, max: 1, value: teethParams.whiteness.value, onInput: ( v ) => teethParams.whiteness.value = v } ),
 				slider( 'Gloss', { min: 0, max: 1, value: teethParams.gloss.value, onInput: ( v ) => teethParams.gloss.value = v } ),
-				slider( 'Mouth shadow', { min: 0, max: 1, value: teethParams.mouthShadow.value, onInput: ( v ) => teethParams.mouthShadow.value = v } )
+				slider( 'Mouth shadow', { min: 0, max: 1, value: teethParams.mouthShadow.value, onInput: ( v ) => teethParams.mouthShadow.value = v } ),
+				slider( 'Gum scatter', { min: 0, max: 1, value: teethParams.scatter.value, onInput: ( v ) => teethParams.scatter.value = v } ),
+				slider( 'Tongue bright', { min: 0.2, max: 1.5, value: teethParams.tongueBrightness.value, onInput: ( v ) => teethParams.tongueBrightness.value = v } ),
+				slider( 'Tongue wet', { min: 0, max: 1, value: teethParams.tongueWetness.value, onInput: ( v ) => teethParams.tongueWetness.value = v } ),
+				slider( 'Tongue shadow', { min: 0, max: 1, value: teethParams.tongueShadow.value, onInput: ( v ) => teethParams.tongueShadow.value = v } )
 			),
 
 			section( 'Cloth',
