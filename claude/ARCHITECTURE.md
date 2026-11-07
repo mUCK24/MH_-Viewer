@@ -175,7 +175,14 @@ face idle, so animated controls win and untouched ones (blinks, saccades) keep w
 groom layers follow it like any blendshape change. Unmatched curves are skipped: the wrinkle-map
 masks (`head_cm*_color_head_wm*`) have no morph target, and bone tracks are ignored (the glb exports
 have no facial joints). The Animation tab's **Face animation** section plays / pauses / scrubs it
-(speed, loop), and it's part of the saved character settings.
+(speed, loop), and it's part of the saved character settings. Curve values are clamped to 0–1.
+
+**Body / face pairs:** a body clip and a face animation with the same name (`Animations/MetaHuman
+Idle.fbx` + `FaceAnimations/MetaHuman Idle.json`, Unreal's `Technical_Loops/Idle` `_b_idle` /
+`_f_idle` pair, 45.3 s) are paired in `main.js` (`entry.face`). `Character.play()` starts the face with
+`sync: true`, which takes its time from the body action (scaled to its length), so speed, pause, loop
+and the timeline are the body's; another body clip stops it. It's the default idle
+(`DEFAULTS.idleAnimation`).
 
 ## Per-character settings (`src/viewer/Settings.js`)
 

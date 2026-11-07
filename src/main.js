@@ -29,6 +29,9 @@ const animations = Object.entries( foundAnims ).map( ( [ path, url ] ) => ( { ur
 const foundFace = import.meta.glob( '../FaceAnimations/*.json', { query: '?url', import: 'default', eager: true } );
 const faceAnimations = Object.entries( foundFace ).map( ( [ path, url ] ) => ( { url, name: path.split( '/' ).pop().replace( /\.json$/i, '' ) } ) )
 	.sort( ( a, b ) => a.name.localeCompare( b.name ) );
+// a body clip and a face animation with the same name are a pair (e.g. Unreal's MetaHuman body / face
+// idle loops): the face plays in sync with the body
+for ( const a of animations ) a.face = faceAnimations.find( ( f ) => f.name.toLowerCase() === a.name.toLowerCase() ) ?? null;
 
 // Strand grooms (.hair, see scripts/groom2hair.mjs) live in /Hair; each names the model it fits.
 const foundHair = import.meta.glob( '../Hair/*.hair', { query: '?url', import: 'default', eager: true } );

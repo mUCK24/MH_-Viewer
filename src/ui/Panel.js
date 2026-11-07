@@ -183,29 +183,32 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 			onpointerdown: () => faceTransport.dragging = true,
 			onpointerup: () => faceTransport.dragging = false,
 			oninput: () => ch.seekFace( parseFloat( faceTransport.scrub.value ) ) } );
+		// a face clip paired with the body clip follows the body's transport
+		const paused = f?.sync ? ch.action?.paused : f?.paused;
 		const play = h( 'button', { class: 'transport-btn', disabled: ! f, onclick: () => {
 
-			f.paused = ! f.paused;
+			if ( f.sync ) ch.setPaused( ! paused );
+			else f.paused = ! f.paused;
 			render();
 
-		} }, f?.paused ? 'Play' : 'Pause' );
+		} }, paused ? 'Play' : 'Pause' );
 
 		return section( 'Face animation',
 			h( 'div', { class: 'clips' }, faceRow( null ), faceAnimations.map( faceRow ) ),
 			faceError ? h( 'p', { class: 'hint error' }, faceError ) : null,
 			h( 'div', { class: 'transport' }, play, h( 'div', { class: 'slider' }, faceTransport.scrub, faceTransport.time ) ),
-			slider( 'Speed', { min: 0, max: 2, step: 0.05, value: f?.speed ?? 1, format: ( v ) => v.toFixed( 2 ) + '×', onInput: ( v ) => {
+			f?.sync ? null : slider( 'Speed', { min: 0, max: 2, step: 0.05, value: f?.speed ?? 1, format: ( v ) => v.toFixed( 2 ) + '×', onInput: ( v ) => {
 
 				if ( ch.face ) ch.face.speed = v;
 
 			} } ),
-			toggle( 'Loop', { value: f?.loop ?? true, onChange: ( v ) => {
+			f?.sync ? null : toggle( 'Loop', { value: f?.loop ?? true, onChange: ( v ) => {
 
 				if ( ch.face ) ch.face.loop = v;
 
 			} } ),
 			h( 'p', { class: 'hint' }, f
-				? `${f.matched} of ${f.total} curves drive this character's blendshapes (the rest, e.g. wrinkle-map masks, have no matching morph target).`
+				? ( f.sync ? `Plays in sync with the body clip "${ch.current?.name}" (its speed, loop and timeline). ` : '' ) + `${f.matched} of ${f.total} curves drive this character's blendshapes (the rest, e.g. wrinkle-map masks, have no matching morph target).`
 				: 'Blendshape animations exported from Unreal (scripts/ue_export_face_anim.py). Put them in /FaceAnimations.' )
 		);
 

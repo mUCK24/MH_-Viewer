@@ -20,7 +20,8 @@ quality with **three.js r186 (WebGPURenderer + TSL node shaders)** and **Vite**:
 * Custom shaders: skin (`SkinMaterial`), eyes with a refracting cornea (`EyeMaterial`), and
   **strand-based hair and eyebrows** (`hair/HairStrands.js`) converted from the characters' real
   Unreal grooms. The eyebrows follow the face's blendshapes.
-* Body idle animations from FBX/glTF retargeted by bone name, facial expressions from MetaHuman
+* Body idle animations from FBX/glTF retargeted by bone name (default: Unreal's MetaHuman idle,
+  body + synced face curves), facial expressions from MetaHuman
   morph targets, a settings panel (Look / Animation tabs) for every look parameter.
 
 Characters in `Models/` (all MetaHuman exports, cm units, Unreal skeleton):

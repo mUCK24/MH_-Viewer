@@ -5,7 +5,7 @@
  */
 export const DEFAULTS = {
 	lightPreset: 'portrait',
-	idleAnimation: 'Idle', // file name in /Animations (FBX or glTF), retargeted by bone name
+	idleAnimation: 'MetaHuman Idle', // file name in /Animations (FBX or glTF), retargeted by bone name
 	lightRotation: - 33, // degrees
 	floorShadow: 0.29,
 	turntableSpeed: - 17, // deg/s (turntable itself starts off)

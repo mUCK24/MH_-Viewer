@@ -157,6 +157,11 @@ export class Character {
 
 		this.action = next;
 		this.current = entry ? { key: entry.url, name: entry.name } : null;
+
+		// a body clip with a face animation of the same name (Unreal's body / face idle pair) drives
+		// it in sync; leaving that clip stops it
+		if ( entry?.face ) await this.playFace( entry.face, { sync: true } );
+		else if ( this.face?.sync ) this.stopFace();
 		return next;
 
 	}
@@ -450,8 +455,9 @@ export class Character {
 	 * Plays a face animation entry ({ url, name }) exported by scripts/ue_export_face_anim.py, or
 	 * stops it with null. Curves are matched to morph targets by control name
 	 * (ctrl_expressions_browDownL -> browDownL); unmatched curves (e.g. wrinkle-map masks) are skipped.
+	 * `sync`: the clip follows the body action's time (scaled to its length) instead of its own clock.
 	 */
-	async playFace( entry, { loop = this.face?.loop ?? true, speed = this.face?.speed ?? 1 } = {} ) {
+	async playFace( entry, { loop = this.face?.loop ?? true, speed = this.face?.speed ?? 1, sync = false } = {} ) {
 
 		this.stopFace();
 		if ( ! entry ) return null;
@@ -469,12 +475,15 @@ export class Character {
 		for ( const name of names ) {
 
 			const key = this.morphShortByLower?.get( name.toLowerCase().replace( /^.*expressions_/, '' ) );
-			if ( key ) tracks.push( { key, values: Float32Array.from( data.curves[ name ] ) } );
+			// expression weights are 0-1 (RigLogic clamps them): some clips store a control pair as
+			// mirrored signed curves (mouthLeft -0.8 / mouthRight 0.8), and a negative morph weight would
+			// push the shape the wrong way
+			if ( key ) tracks.push( { key, values: Float32Array.from( data.curves[ name ], ( v ) => Math.min( Math.max( v, 0 ), 1 ) ) } );
 
 		}
 
 		this.face = {
-			entry, tracks, loop, speed, paused: false, time: 0,
+			entry, tracks, loop, speed, sync, paused: false, time: 0,
 			fps: data.fps, frames: data.frames, duration: ( data.frames - 1 ) / data.fps,
 			matched: tracks.length, total: names.length
 		};
@@ -492,7 +501,10 @@ export class Character {
 
 	seekFace( time ) {
 
-		if ( this.face ) this.face.time = Math.min( Math.max( time, 0 ), this.face.duration );
+		const f = this.face;
+		if ( ! f ) return;
+		if ( f.sync && this.action ) this.seek( time / f.duration * this.action.getClip().duration );
+		else f.time = Math.min( Math.max( time, 0 ), f.duration );
 
 	}
 
@@ -500,7 +512,12 @@ export class Character {
 
 		const f = this.face;
 		if ( ! f ) return;
-		if ( ! f.paused ) {
+		if ( f.sync && this.action ) {
+
+			const d = this.action.getClip().duration;
+			f.time = d > 0 ? Math.min( this.action.time / d, 1 ) * f.duration : 0;
+
+		} else if ( ! f.paused ) {
 
 			f.time += dt * f.speed;
 			if ( f.time > f.duration ) f.time = f.loop ? f.time % f.duration : f.duration;

@@ -32,7 +32,11 @@
   Re-export with *Include All Bone Influences* (Blender glTF exporter, Data → Armature/Skinning) to
   get the rest. With the limit, Chinese F V1's clothes were off by up to 15 mm in the idle pose.
 * MetaHuman faces are animated by **morph targets only** (251 on Pia, 242 on Chinese F V1), there
-  are no facial bones in these exports. The FBX idle clips are body-only.
+  are no facial bones in these exports. The FBX idle clips are body-only; the face of
+  `MetaHuman Idle` is a separate curve file in `FaceAnimations/` that plays in sync.
+* Some Unreal face clips (the MetaHuman idle) store a control pair as **mirrored signed curves**
+  (mouthLeft −0.87 while mouthRight is +0.87, eyeBlink −0.33 = eyeWiden 0.33). The viewer clamps
+  curve values to 0–1 like RigLogic, or the negative weight pushes the morph the wrong way.
 
 ## Performance (Pia, 1920×1440, quality High, median GPU frame)
 

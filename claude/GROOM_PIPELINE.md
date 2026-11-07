@@ -86,6 +86,21 @@ node scripts/groom2hair.mjs Mustache_S_ChinStrap.ucurves --fit Models/Stephane.g
 The fit matches roots against the whole head mesh except the bottom of the neck (earlier versions
 used only the upper 45 %, which missed chins and beards).
 
+## Body animations (FBX)
+
+`scripts/ue_export_anim_fbx.py` exports a body AnimSequence through Unreal's FBX exporter
+(`-AnimAsset=... -AnimOut=<repo>/Animations/<name>.fbx`, `-AnimInspect` to only log it). The
+script's log lines (`[AnimFbx]`, `[FaceAnim]`) go to `<Project>/Saved/Logs`, not the console.
+The MetaHuman idle pair (engine plugin content, loads from any MetaHuman project):
+
+```bat
+set IDLE=/MetaHumanCharacter/Optional/Animation/TemplateAnimations/Technical_Loops/Idle
+... -script="<repo>/scripts/ue_export_anim_fbx.py" ... -AnimAsset=%IDLE%/mhc_mh001_fmn_b_idle -AnimOut="<repo>/Animations/MetaHuman Idle.fbx"
+... -script="<repo>/scripts/ue_export_face_anim.py" ... -FaceAnimAsset=%IDLE%/mhc_mh001_fmn_f_idle -FaceAnimOut="<repo>/FaceAnimations/MetaHuman Idle.json"
+```
+
+Same file name in both folders = the face plays in sync with the body (see ARCHITECTURE.md).
+
 ## Face animations (not grooms, same Unreal route)
 
 ```bat

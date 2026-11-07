@@ -30,7 +30,7 @@ def arg( name, default=None ):
 	for a in sys.argv + unreal.SystemLibrary.get_command_line().split():
 		if a.lower().startswith( '-' + name.lower() + '=' ):
 			return a.split( '=', 1 )[ 1 ].strip( '"' )
-		if default is None and a.lower() == '-' + name.lower():
+		if default in ( None, False ) and a.lower() == '-' + name.lower():
 			return True
 	return default
 
