@@ -58,6 +58,9 @@ npm run dev          # http://localhost:5173  (?model=Pia picks a character)
 npx vite build       # production build in dist/ — must pass before you call anything done
 ```
 
+On Windows, double-click **`Start Viewer.bat`** instead: it installs the dependencies the first time,
+starts the dev server and opens the viewer in the default browser (close its window to stop it).
+
 The binary assets (`Models/*.glb`, `Animations/*.fbx`, `Hair/*.hair`) are committed, so the viewer
 works straight after `npm install`; nothing has to be re-exported.
 
