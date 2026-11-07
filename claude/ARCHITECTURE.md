@@ -33,7 +33,7 @@ in the project uses alpha blending for hair.
 | eye | eye, iris, cornea, sclera | `EyeMaterial` (falls back to a clearcoat material) |
 | mouth | teeth, tongue… | MeshPhysical |
 | skin | skin, head, face, body… | `SkinMaterial` |
-| surface | anything else | MeshPhysical with fabric sheen |
+| surface | anything else | `ClothMaterial` (opaque / masked, non-metal; below); metal or transparent: MeshPhysical |
 
 Skinning has no 4-influence limit (`src/viewer/skinning/MultiInfluenceSkinning.js`): meshes with
 extra glTF joint/weight sets (JOINTS_1.., WEIGHTS_1..) get every set packed into two interleaved
@@ -96,6 +96,21 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
   (barycentric, via a 5 mm spatial grid). When `morphTargetInfluences` change, the bound vertices' morph deltas are summed on
   the CPU, and per strand an offset + the triangle frame's rotation quaternion + rest root go into
   an RGBA32F `DataTexture` (3 texels/strand) that the vertex shader reads with `textureLoad`.
+
+## Cloth (`src/viewer/materials/ClothMaterial.js`)
+
+The library exports bake each outfit into `Cloth1` / `Cloth2` (111 of 120 characters). Each has one
+atlas per map (`*_complete` colour, roughness in G, normal), metallic 0 and emissive = albedo (dropped).
+Fabric, leather, plastic and buttons share one material, so every texel is classified by its
+roughness (texture G × glTF factor × the Roughness control): rougher than **Fabric above** (default
+0.5, soft over ±0.12) is fabric.
+
+* **Fabric:** Charlie sheen tinted by the fabric colour (`sheenNode`, masked to fabric), wrapped
+  diffuse added in `ClothLightingModel.direct` ((N·L + w) / (1 + w) over Lambert, w = Softness), and
+  specular intensity 0.5 (F0 ≈ 0.02).
+* **Hard parts:** plain GGX, full dielectric specular, no sheen.
+* One shared uniform set `clothParams` drives the Look tab's **Cloth** section and is saved as
+  `cloth` in the character settings.
 
 ## Hair cards (`src/viewer/hair/HairCards.js`)
 

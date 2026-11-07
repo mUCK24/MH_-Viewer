@@ -4,6 +4,7 @@ import { EXPRESSIONS } from '../viewer/Character.js';
 import { skinParams, skinInfo } from '../viewer/materials/SkinMaterial.js';
 import { hairParams, browParams, beardParams, mustacheParams } from '../viewer/hair/HairStrands.js';
 import { eyeParams } from '../viewer/materials/EyeMaterial.js';
+import { clothParams } from '../viewer/materials/ClothMaterial.js';
 
 const h = ( tag, attrs = {}, ...children ) => {
 
@@ -564,6 +565,21 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				slider( 'Iris caustic', { min: 0, max: 1, value: eyeParams.irisConcavity.value, onInput: ( v ) => eyeParams.irisConcavity.value = v } ),
 				slider( 'Cornea gloss', { min: 0, max: 1, value: 1 - eyeParams.corneaRoughness.value / 0.3, onInput: ( v ) => eyeParams.corneaRoughness.value = ( 1 - v ) * 0.3 } ),
 				toggle( 'Refraction', { value: eyeParams.refraction.value > 0.5, onChange: ( v ) => eyeParams.refraction.value = v ? 1 : 0 } )
+			),
+
+			section( 'Cloth',
+				slider( 'Brightness', { min: 0.3, max: 2.5, value: clothParams.brightness.value, onInput: ( v ) => clothParams.brightness.value = v } ),
+				slider( 'Saturation', { min: 0, max: 2, value: clothParams.saturation.value, onInput: ( v ) => clothParams.saturation.value = v } ),
+				slider( 'Roughness', { min: 0.3, max: 1.6, value: clothParams.roughness.value, format: ( v ) => v.toFixed( 2 ) + '×', onInput: ( v ) => clothParams.roughness.value = v } ),
+				slider( 'Normal', { min: 0, max: 3, value: clothParams.normalStrength.value, onInput: ( v ) => clothParams.normalStrength.value = v } ),
+				slider( 'Fabric above', { min: 0, max: 1, value: clothParams.fabricThreshold.value, onInput: ( v ) => clothParams.fabricThreshold.value = v } ),
+				slider( 'Sheen', { min: 0, max: 2, value: clothParams.sheen.value, onInput: ( v ) => clothParams.sheen.value = v } ),
+				slider( 'Sheen rough', { min: 0.1, max: 1, value: clothParams.sheenRoughness.value, onInput: ( v ) => clothParams.sheenRoughness.value = v } ),
+				slider( 'Sheen tint', { min: 0, max: 1, value: clothParams.sheenTint.value, onInput: ( v ) => clothParams.sheenTint.value = v } ),
+				slider( 'Softness', { min: 0, max: 1, value: clothParams.softness.value, onInput: ( v ) => clothParams.softness.value = v } ),
+				slider( 'Fabric spec', { min: 0, max: 2, value: clothParams.fabricSpecular.value, onInput: ( v ) => clothParams.fabricSpecular.value = v } ),
+				slider( 'Gloss spec', { min: 0, max: 2, value: clothParams.glossSpecular.value, onInput: ( v ) => clothParams.glossSpecular.value = v } ),
+				h( 'p', { class: 'hint' }, 'Each texel is fabric or a hard part (leather, buttons) by its roughness: rougher than "Fabric above" gets sheen, wrapped light and a softer highlight.' )
 			),
 
 			section( 'Post processing',

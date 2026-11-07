@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { SkinMaterial, skinInfo } from './SkinMaterial.js';
 import { EyeMaterial, prepareEyeGeometry } from './EyeMaterial.js';
 import { buildHairCardMaterial, addClipLayers } from '../hair/HairCards.js';
+import { ClothMaterial } from './ClothMaterial.js';
 
 /** Mean of one channel of a texture (0-1), read from a 64x64 downsample. */
 function textureChannelMean( tex, channel ) {
@@ -231,8 +232,17 @@ function buildMaterial( role, src ) {
 
 		default: {
 
-			const m = new THREE.MeshPhysicalNodeMaterial( keepRealEmissive( src, p ) );
 			const looksMetal = ( src.metalness ?? 0 ) > 0.5;
+			// clothing (opaque / alpha-tested, non-metal): per-texel fabric vs hard-part shading
+			if ( ! looksMetal && ! src.transparent ) {
+
+				const m = new ClothMaterial( keepRealEmissive( src, p ), src );
+				if ( src.alphaTest > 0 ) m.alphaTest = src.alphaTest;
+				return m;
+
+			}
+
+			const m = new THREE.MeshPhysicalNodeMaterial( keepRealEmissive( src, p ) );
 			if ( ! looksMetal ) {
 
 				// Fabric rim response tinted by the fabric itself (a white sheen greys colours out,

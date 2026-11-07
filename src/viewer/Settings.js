@@ -1,5 +1,6 @@
 import { skinParams } from './materials/SkinMaterial.js';
 import { eyeParams } from './materials/EyeMaterial.js';
+import { clothParams } from './materials/ClothMaterial.js';
 import { hairParams, browParams, beardParams, mustacheParams } from './hair/HairStrands.js';
 
 /**
@@ -116,6 +117,7 @@ export function captureSettings( viewer ) {
 		},
 		skin: dumpUniforms( skinParams ),
 		eyes: dumpUniforms( eyeParams ),
+		cloth: dumpUniforms( clothParams ),
 		hair: captureGroom( hair, hairParams ),
 		brows: captureGroom( hair?.brows, browParams ),
 		beard: captureGroom( hair?.beard, beardParams ),
@@ -167,6 +169,7 @@ export async function applySettings( viewer, s, { animations = [], faceAnimation
 
 	loadUniforms( skinParams, s.skin );
 	loadUniforms( eyeParams, s.eyes );
+	loadUniforms( clothParams, s.cloth );
 
 	const C = s.character;
 	if ( C ) {
