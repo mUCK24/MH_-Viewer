@@ -1,7 +1,7 @@
 import { LIGHT_PRESETS } from '../viewer/Studio.js';
 import { QUALITY, TONE_MAPPINGS } from '../viewer/Viewer.js';
 import { EXPRESSIONS } from '../viewer/Character.js';
-import { skinParams, skinInfo } from '../viewer/materials/SkinMaterial.js';
+import { skinParams, SKIN_ROUGHNESS_REF } from '../viewer/materials/SkinMaterial.js';
 import { hairParams, browParams, beardParams, mustacheParams } from '../viewer/hair/HairStrands.js';
 import { eyeParams } from '../viewer/materials/EyeMaterial.js';
 import { clothParams } from '../viewer/materials/ClothMaterial.js';
@@ -535,9 +535,9 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				slider( 'Brightness', { min: 0.5, max: 3, value: skinParams.albedoGain.value, onInput: ( v ) => skinParams.albedoGain.value = v } ),
 				slider( 'Contrast', { min: 0.5, max: 2, value: skinParams.contrast.value, onInput: ( v ) => skinParams.contrast.value = v } ),
 				slider( 'Saturation', { min: 0, max: 1.5, value: skinParams.saturation.value, onInput: ( v ) => skinParams.saturation.value = v } ),
-				// shown as the effective average skin roughness: 0 = glossy/wet, 1 = fully matte
-				slider( 'Roughness', { min: 0.05, max: 1, value: Math.min( 1, skinInfo.textureRoughness * skinParams.roughnessMul.value ),
-					onInput: ( v ) => skinParams.roughnessMul.value = v / Math.max( skinInfo.textureRoughness, 0.01 ) } ),
+				// the average skin roughness, the same on every character: 0 = glossy/wet, 1 = fully matte
+				slider( 'Roughness', { min: 0.05, max: 1, value: Math.min( 1, SKIN_ROUGHNESS_REF * skinParams.roughnessMul.value ),
+					onInput: ( v ) => skinParams.roughnessMul.value = v / SKIN_ROUGHNESS_REF } ),
 				slider( 'Scatter', { min: 0, max: 1.5, value: skinParams.wrap.value.x / 0.42, onInput: ( v ) => skinParams.wrap.value.set( 0.42 * v, 0.16 * v, 0.08 * v ) } ),
 				slider( 'Normal', { min: 0, max: 3, value: ch.skinNormalStrength ?? 1, onInput: ( v ) => ch.setSkinNormalStrength( v ) } ),
 				slider( 'Softness', { min: 0, max: 1, value: skinParams.normalBlur.value.x, onInput: ( v ) => skinParams.normalBlur.value.set( v, v * 0.53, v * 0.3 ) } ),

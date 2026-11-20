@@ -47,6 +47,14 @@ export const skinParams = {
 /** Average roughness of the loaded skin's roughness map (glTF G channel); set on load. */
 export const skinInfo = { textureRoughness: 0.6 };
 
+/**
+ * Every character's skin roughness map is normalised to this average before `roughnessMul`, so one
+ * shared config gives every character the same average skin roughness (REF x roughnessMul): the maps
+ * themselves average anywhere from ~0.45 to ~0.7, which made the same settings glossy on one
+ * character and matte on another. The texture's pore-level detail is kept.
+ */
+export const SKIN_ROUGHNESS_REF = 0.6;
+
 const DEFAULTS = Object.fromEntries( Object.entries( skinParams ).map( ( [ k, u ] ) => [ k, u.value.isVector3 ? u.value.toArray() : u.value ] ) );
 
 /** Resets every skin parameter to its default, then applies the overrides (arrays for vec3). */
@@ -130,7 +138,9 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
 		this.isSkinMaterial = true;
 
 		const p = skinParams;
-		this.roughnessNode = materialRoughness.mul( p.roughnessMul ).add( p.roughnessBias ).clamp( 0.05, 1 );
+		// SKIN_ROUGHNESS_REF / this texture's average, set by setTextureRoughness() at load
+		this.roughnessNorm = uniform( 1 );
+		this.roughnessNode = materialRoughness.mul( this.roughnessNorm ).mul( p.roughnessMul ).add( p.roughnessBias ).clamp( 0.05, 1 );
 		// average albedo of this material's texture (linear), set by setAlbedoMean() at load
 		this.albedoMean = uniform( new Color( 0.35, 0.2, 0.15 ) );
 		// contrast in log space (ratios to the mean), so it never goes negative or shifts the hue
@@ -156,6 +166,13 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
 		this.cavity = cavity.mul( cavity );
 		this.aoNode = this.cavity;
 		this.needsUpdate = true;
+
+	}
+
+	/** Average roughness of this material's map (times its factor): normalised to SKIN_ROUGHNESS_REF. */
+	setTextureRoughness( average ) {
+
+		this.roughnessNorm.value = SKIN_ROUGHNESS_REF / Math.max( average, 0.05 );
 
 	}
 

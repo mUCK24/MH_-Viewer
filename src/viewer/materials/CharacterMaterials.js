@@ -27,6 +27,46 @@ function textureChannelMean( tex, channel ) {
 }
 
 /**
+ * Average roughness (glTF G channel, 0-1) over the texels that hold skin: the albedo map tells which
+ * (the unused UV space around the islands is near black there, and any value in the roughness map).
+ * Falls back to the plain channel mean without an albedo map; null if the images can't be read.
+ */
+function skinRoughnessMean( roughTex, albedoTex ) {
+
+	if ( ! albedoTex ) return textureChannelMean( roughTex, 1 );
+	try {
+
+		const S = 128;
+		const read = ( tex ) => {
+
+			const c = new OffscreenCanvas( S, S );
+			const g = c.getContext( '2d' );
+			g.drawImage( tex.image, 0, 0, S, S );
+			return g.getImageData( 0, 0, S, S ).data;
+
+		};
+
+		const r = read( roughTex ), a = read( albedoTex );
+		let sum = 0, n = 0;
+		for ( let i = 0; i < a.length; i += 4 ) {
+
+			if ( a[ i + 3 ] < 128 || a[ i ] + a[ i + 1 ] + a[ i + 2 ] < 60 ) continue; // empty UV space
+			sum += r[ i + 1 ];
+			n ++;
+
+		}
+
+		return n > 100 ? sum / n / 255 : textureChannelMean( roughTex, 1 );
+
+	} catch {
+
+		return null;
+
+	}
+
+}
+
+/**
  * Typical skin colour of an albedo texture (linear RGB): the geometric mean of the texels that hold
  * skin, i.e. skipping the black unused UV space around the islands. Null if the image can't be read
  * (e.g. GPU-compressed textures).
@@ -153,8 +193,9 @@ function buildMaterial( role, src, geometry = null ) {
 		case 'skin': {
 
 			const m = new SkinMaterial( keepRealEmissive( src, p ) );
-			skinInfo.textureRoughness = ( src.roughnessMap ? textureChannelMean( src.roughnessMap, 1 ) : null ) ?? 1;
+			skinInfo.textureRoughness = ( src.roughnessMap ? skinRoughnessMean( src.roughnessMap, src.map ) : null ) ?? 1;
 			skinInfo.textureRoughness *= src.roughness ?? 1;
+			m.setTextureRoughness( skinInfo.textureRoughness );
 			m.ior = 1.4; // F0 ≈ 0.028, Unreal skin specular 0.35
 			m.specularIntensity = 1;
 			// pivot for the skin contrast control: the texture's typical skin colour

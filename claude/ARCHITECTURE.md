@@ -199,6 +199,8 @@ Storage (`src/main.js`): **one config for every character**, `Settings/Default.j
 character load applies it (or the startup state while there is none), so all characters share one
 look; the panel's **Config** section **Save** overwrites it. Which groom file a layer wears (`groom`)
 is left out of the saved file, since a groom only fits its own character; everything else is shared.
+Skin roughness is normalised per character (`SKIN_ROUGHNESS_REF`, the maps average 0.42 to 0.95), so
+the shared Roughness value gives every character the same average skin roughness.
 Older per-character files (`Settings/<model>.json`) are no longer read. In dev, Save POSTs to
 `/__settings` (a small plugin in `vite.config.js`) which writes the file; `GET /__settings?file=`
 reads it back fresh (`Settings/` is excluded from the watcher so saving doesn't reload the page). A
