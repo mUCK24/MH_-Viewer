@@ -442,7 +442,7 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 
 	};
 
-	// ---- per-character settings (save / reset / export / import) ---------------------
+	// ---- the shared config (save / reset / export / import) ---------------------------
 	const settingsFile = h( 'input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
 
 		const file = settingsFile.files[ 0 ];
@@ -474,8 +474,8 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 
 		};
 
-		return section( 'Character settings',
-			h( 'p', { class: 'hint' }, `Every look and animation setting below, saved for ${characterSettings.name} and applied whenever it loads.` ),
+		return section( 'Config',
+			h( 'p', { class: 'hint' }, `One config for all characters (${characterSettings.file}): every look and animation setting, applied whenever any character loads. Save overwrites it.` ),
 			h( 'div', { class: 'chips' },
 				h( 'button', { onclick: busy( () => characterSettings.save() ) }, 'Save' ),
 				h( 'button', { onclick: busy( () => characterSettings.reset() ) }, 'Reset' ),

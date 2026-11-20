@@ -184,7 +184,7 @@ Idle.fbx` + `FaceAnimations/MetaHuman Idle.json`, Unreal's `Technical_Loops/Idle
 and the timeline are the body's; another body clip stops it. It's the default idle
 (`DEFAULTS.idleAnimation`).
 
-## Per-character settings (`src/viewer/Settings.js`)
+## Shared config (`src/viewer/Settings.js`)
 
 `captureSettings( viewer )` / `applySettings( viewer, data, { animations } )` turn everything the
 panel controls into plain JSON and back: quality, lighting (preset, rotation, light scale,
@@ -195,13 +195,15 @@ density, LOD, follow face), post processing (`settings` switches + `uniforms` va
 because both have `grain` / `vignette`) and the animation tab (clip, speed, crossfade, loop,
 paused, face idle). Missing keys keep their current value, so partial files work.
 
-Storage (`src/main.js`): `Settings/<model file name>.json` (e.g. `Settings/Pia.json`). In dev the
-panel's **Save** POSTs to `/__settings` (a small plugin in `vite.config.js`) which writes the file;
-`GET /__settings?file=` reads it back fresh (`Settings/` is excluded from the watcher so saving
-doesn't reload the page). A static build bundles the files present at build time and saves to
-`localStorage` instead (+ **Export** to download a JSON). Every character load applies its saved
-settings, or the startup state when it has none (so looks don't leak between characters);
-**Reset** re-applies the startup state.
+Storage (`src/main.js`): **one config for every character**, `Settings/Default.json` (`CONFIG`). Every
+character load applies it (or the startup state while there is none), so all characters share one
+look; the panel's **Config** section **Save** overwrites it. Which groom file a layer wears (`groom`)
+is left out of the saved file, since a groom only fits its own character; everything else is shared.
+Older per-character files (`Settings/<model>.json`) are no longer read. In dev, Save POSTs to
+`/__settings` (a small plugin in `vite.config.js`) which writes the file; `GET /__settings?file=`
+reads it back fresh (`Settings/` is excluded from the watcher so saving doesn't reload the page). A
+static build bundles `Default.json` as it was at build time and saves to `localStorage` instead
+(+ **Export** to download it). **Reset** re-applies the startup state.
 
 ## UI
 

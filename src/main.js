@@ -38,9 +38,11 @@ const foundHair = import.meta.glob( '../Hair/*.hair', { query: '?url', import: '
 const grooms = Object.entries( foundHair ).map( ( [ path, url ] ) => ( { url, fileName: path.split( '/' ).pop(), name: path.split( '/' ).pop().replace( /\.hair$/i, '' ).replace( /[_-]+/g, ' ' ) } ) )
 	.sort( ( a, b ) => a.name.localeCompare( b.name ) );
 
-// Saved per-character settings: Settings/<model file>.json (written by the dev server, committed
-// with the repo), or this browser's storage when the page is a static build.
-const settingsFiles = Object.fromEntries( Object.entries( import.meta.glob( '../Settings/*.json', { eager: true, import: 'default' } ) )
+// One shared config for every character: Settings/Default.json (written by the dev server, committed
+// with the repo), or this browser's storage when the page is a static build. Older per-character
+// files (Settings/<model>.json) are no longer read.
+const CONFIG = 'Default';
+const settingsFiles = Object.fromEntries( Object.entries( import.meta.glob( '../Settings/Default.json', { eager: true, import: 'default' } ) )
 	.map( ( [ path, data ] ) => [ path.split( '/' ).pop().replace( /\.json$/i, '' ), data ] ) );
 
 const viewer = new Viewer( $( 'viewport' ) );
@@ -88,7 +90,7 @@ viewer.on( 'loaded', ( { name, stats } ) => {
 
 } );
 
-// ---- per-character settings
+// ---- the shared config (Settings/Default.json), applied to every character
 let startupSettings = null; // the look before any saved settings: what "Reset" returns to
 let currentKey = null;
 const settingsState = { status: '' };
@@ -130,7 +132,7 @@ async function applyCharacterSettings( key ) {
 
 	currentKey = key;
 	startupSettings ??= captureSettings( viewer );
-	const saved = await storedSettings( key );
+	const saved = await storedSettings( CONFIG );
 	try {
 
 		await applySettings( viewer, saved?.data ?? startupSettings, { animations, faceAnimations } );
@@ -141,12 +143,22 @@ async function applyCharacterSettings( key ) {
 
 	}
 
-	settingsState.status = saved ? `Loaded from ${saved.source}.` : 'No saved settings for this character.';
+	settingsState.status = saved ? `Loaded from ${saved.source}.` : `No ${CONFIG}.json yet: Save creates it.`;
 	panel?.render();
 
 }
 
+// the config has to fit every character: which groom file a character wears stays its own
+function sharedSnapshot() {
+
+	const data = { ...captureSettings( viewer ), savedAt: new Date().toISOString() };
+	for ( const k of [ 'hair', 'brows', 'beard', 'mustache' ] ) if ( data[ k ] ) delete data[ k ].groom;
+	return data;
+
+}
+
 const characterSettings = {
+	file: `Settings/${CONFIG}.json`,
 	get name() {
 
 		return currentKey;
@@ -159,18 +171,18 @@ const characterSettings = {
 	},
 	async save() {
 
-		const data = { ...captureSettings( viewer ), model: currentKey, savedAt: new Date().toISOString() };
+		const data = sharedSnapshot();
 		if ( import.meta.env.DEV ) {
 
 			try {
 
-				const r = await fetch( '/__settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { file: `${currentKey}.json`, data } ) } );
+				const r = await fetch( '/__settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { file: `${CONFIG}.json`, data } ) } );
 				const res = await r.json();
 				if ( ! res.ok ) throw new Error( res.error );
-				settingsFiles[ currentKey ] = data;
+				settingsFiles[ CONFIG ] = data;
 				try {
 
-					localStorage.removeItem( storageKey( currentKey ) );
+					localStorage.removeItem( storageKey( CONFIG ) );
 
 				} catch {}
 
@@ -186,7 +198,7 @@ const characterSettings = {
 
 		try {
 
-			localStorage.setItem( storageKey( currentKey ), JSON.stringify( data ) );
+			localStorage.setItem( storageKey( CONFIG ), JSON.stringify( data ) );
 			return settingsState.status = 'Saved in this browser (use Export to keep a file).';
 
 		} catch ( e ) {
@@ -200,20 +212,20 @@ const characterSettings = {
 
 		try {
 
-			localStorage.removeItem( storageKey( currentKey ) );
+			localStorage.removeItem( storageKey( CONFIG ) );
 
 		} catch {}
 
 		await applySettings( viewer, startupSettings, { animations, faceAnimations } );
-		settingsState.status = settingsFiles[ currentKey ] ? `Reset to defaults (Settings/${currentKey}.json is still on disk; save to overwrite).` : 'Reset to defaults.';
+		settingsState.status = settingsFiles[ CONFIG ] ? `Reset to the built-in defaults (Settings/${CONFIG}.json is still on disk; save to overwrite).` : 'Reset to the built-in defaults.';
 
 	},
 	exportFile() {
 
-		const data = { ...captureSettings( viewer ), model: currentKey, savedAt: new Date().toISOString() };
+		const data = sharedSnapshot();
 		const a = document.createElement( 'a' );
 		a.href = URL.createObjectURL( new Blob( [ JSON.stringify( data, null, '\t' ) ], { type: 'application/json' } ) );
-		a.download = `${currentKey}.json`;
+		a.download = `${CONFIG}.json`;
 		a.click();
 		setTimeout( () => URL.revokeObjectURL( a.href ), 1000 );
 
