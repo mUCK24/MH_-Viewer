@@ -92,8 +92,9 @@ roughness maps, all as WebP. These changes give the biggest quality jump:
 
 ## Next steps toward full Unreal parity
 
-* Screen-space Burley diffusion for skin (a separable blur of only the diffuse lighting, using an
-  MRT mask) on top of the current shader approach.
+* Done: screen-space skin diffusion (`src/viewer/SkinSSS.js`) and tiling pore detail
+  (`src/viewer/materials/SkinMicroNormal.js`). Open: the MetaHuman micro-normal / SRMF maps for
+  every character (only some exports have them).
 * Hair simulation / collision, and the memory savings listed in `claude/NOTES.md`.
 
 See `claude/README.md` for the full hand-over (setup on another machine, architecture, groom

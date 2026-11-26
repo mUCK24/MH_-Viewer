@@ -1,0 +1,232 @@
+{
+	"version": 2,
+	"quality": "ultra",
+	"lighting": {
+		"preset": "portrait",
+		"rotation": -33,
+		"lightScale": 2,
+		"environment": 0.75,
+		"exposure": 1.78,
+		"toneMapping": "aces",
+		"shadowSoftness": 0.011,
+		"floorShadow": 0,
+		"backgroundTop": "#454545",
+		"backgroundBottom": "#121212"
+	},
+	"character": {
+		"expression": "neutral",
+		"jawOpen": 0,
+		"turntableSpeed": -17,
+		"fov": 8,
+		"skinNormalStrength": 1.62
+	},
+	"skin": {
+		"normalBlur": [
+			0.84,
+			0.445,
+			0.252
+		],
+		"wrap": [
+			0.105,
+			0.04,
+			0.02
+		],
+		"scatterTint": [
+			1,
+			0.32,
+			0.18
+		],
+		"lobe0": 0.75,
+		"lobe1": 1.3,
+		"lobeMix": 0.33,
+		"specular": 1.08,
+		"backScatter": 0.9,
+		"backScatterColor": [
+			1,
+			0.22,
+			0.12
+		],
+		"enabled": 1,
+		"roughnessMul": 1.0833333333333335,
+		"roughnessBias": 0,
+		"albedoGain": 1,
+		"saturation": 1,
+		"contrast": 1.33,
+		"microNormal": 1.08,
+		"microTiling": 21,
+		"cavity": 1,
+		"microCavity": 1.18
+	},
+	"sss": {
+		"width": 3.08,
+		"strength": [
+			0.85,
+			0.6,
+			0.45
+		],
+		"falloff": [
+			1,
+			0.37,
+			0.3
+		]
+	},
+	"eyes": {
+		"irisDepth": 0.16,
+		"pupilScale": 1.46,
+		"irisBrightness": 1.32,
+		"scleraBrightness": 1.35,
+		"limbus": 0.63,
+		"irisConcavity": 0.6,
+		"corneaRoughness": 0.03,
+		"irisUVRadius": 0.152,
+		"pupilUVRadius": 0.043,
+		"refraction": 1,
+		"pupilColor": "#050403",
+		"irisColor": "#71753e",
+		"irisTint": 0.25
+	},
+	"cloth": {
+		"brightness": 1,
+		"saturation": 1,
+		"roughness": 1.07,
+		"normalStrength": 1.86,
+		"fabricThreshold": 0.21,
+		"sheen": 0,
+		"sheenRoughness": 0.5,
+		"sheenTint": 0.7,
+		"softness": 0.24,
+		"fabricSpecular": 0.13,
+		"glossSpecular": 0.2
+	},
+	"teeth": {
+		"brightness": 1.37,
+		"whiteness": 1,
+		"gloss": 0,
+		"mouthShadow": 0.85,
+		"scatter": 0.42,
+		"tongueBrightness": 0.73,
+		"tongueWetness": 0,
+		"tongueShadow": 0.14
+	},
+	"hair": {
+		"enabled": true,
+		"melanin": 0.8,
+		"redness": 0,
+		"density": 1,
+		"lod": true,
+		"followMorphs": false,
+		"style": "strands",
+		"color": "#2c1d13",
+		"tipColor": "#47301f",
+		"tipBlend": 0.45,
+		"variation": 0.6,
+		"widthScale": 1,
+		"shine": 0.26
+	},
+	"brows": {
+		"enabled": true,
+		"melanin": 0.9,
+		"redness": 0,
+		"density": 1,
+		"lod": true,
+		"followMorphs": true,
+		"style": "strands",
+		"color": "#20150e",
+		"tipColor": "#251810",
+		"tipBlend": 0.6,
+		"variation": 0.4,
+		"widthScale": 1,
+		"shine": 0.15
+	},
+	"beard": {
+		"enabled": true,
+		"melanin": 0.85,
+		"redness": 0,
+		"density": 1,
+		"lod": true,
+		"followMorphs": true,
+		"style": "strands",
+		"color": "#271911",
+		"tipColor": "#362417",
+		"tipBlend": 0.5,
+		"variation": 0.5,
+		"widthScale": 1,
+		"shine": 0.25
+	},
+	"mustache": {
+		"enabled": true,
+		"melanin": 0.85,
+		"redness": 0,
+		"density": 1,
+		"lod": true,
+		"followMorphs": true,
+		"style": "strands",
+		"color": "#271911",
+		"tipColor": "#362417",
+		"tipBlend": 0.5,
+		"variation": 0.5,
+		"widthScale": 1,
+		"shine": 0.25
+	},
+	"cards": {
+		"hair": {
+			"melanin": 0.82,
+			"redness": 0,
+			"clipLayer": true,
+			"blendLayer": true,
+			"colorSource": 1,
+			"tint": "#ffffff",
+			"brightness": 0.88,
+			"shine": 0.12,
+			"specular": 0.08,
+			"jitter": 1,
+			"volume": 0.43,
+			"clip": 0.47,
+			"coverage": 0.27
+		},
+		"facial": null
+	},
+	"post": {
+		"settings": {
+			"ao": "ssgi",
+			"contactShadows": true,
+			"bloom": true,
+			"dof": false,
+			"sharpen": true,
+			"grain": true,
+			"vignette": true,
+			"skinSSS": true
+		},
+		"uniforms": {
+			"bloomStrength": 0.06,
+			"vignette": 0.28,
+			"grain": 0.06,
+			"focalLength": 0.35,
+			"bokehScale": 3,
+			"sharpness": 0.8,
+			"saturation": 1,
+			"hue": -0.06981317007977318,
+			"contrast": 1.08
+		}
+	},
+	"animation": {
+		"clip": "MetaHuman Idle",
+		"speed": 1,
+		"crossfade": 0.4,
+		"loop": true,
+		"paused": false,
+		"faceIdle": true,
+		"face": {
+			"clip": "MetaHuman Idle",
+			"speed": 1,
+			"loop": true,
+			"paused": false
+		}
+	},
+	"savedAt": "2026-11-24T01:09:18.421Z",
+	"skinAlbedoScale": {
+		"Chinese_F_V1": 2,
+		"Firefighter_M": 2,
+		"Pia": 2
+	}
+}

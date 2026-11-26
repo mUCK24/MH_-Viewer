@@ -27,6 +27,46 @@ function textureChannelMean( tex, channel ) {
 }
 
 /**
+ * Average of one channel (default G, roughness; 0-1) of the roughness map over the texels that hold skin: the albedo map tells which
+ * (the unused UV space around the islands is near black there, and any value in the roughness map).
+ * Falls back to the plain channel mean without an albedo map; null if the images can't be read.
+ */
+function skinRoughnessMean( roughTex, albedoTex, channel = 1 ) {
+
+	if ( ! albedoTex ) return textureChannelMean( roughTex, channel );
+	try {
+
+		const S = 128;
+		const read = ( tex ) => {
+
+			const c = new OffscreenCanvas( S, S );
+			const g = c.getContext( '2d' );
+			g.drawImage( tex.image, 0, 0, S, S );
+			return g.getImageData( 0, 0, S, S ).data;
+
+		};
+
+		const r = read( roughTex ), a = read( albedoTex );
+		let sum = 0, n = 0;
+		for ( let i = 0; i < a.length; i += 4 ) {
+
+			if ( a[ i + 3 ] < 128 || a[ i ] + a[ i + 1 ] + a[ i + 2 ] < 60 ) continue; // empty UV space
+			sum += r[ i + channel ];
+			n ++;
+
+		}
+
+		return n > 100 ? sum / n / 255 : textureChannelMean( roughTex, channel );
+
+	} catch {
+
+		return null;
+
+	}
+
+}
+
+/**
  * Typical skin colour of an albedo texture (linear RGB): the geometric mean of the texels that hold
  * skin, i.e. skipping the black unused UV space around the islands. Null if the image can't be read
  * (e.g. GPU-compressed textures).
@@ -153,8 +193,17 @@ function buildMaterial( role, src, geometry = null ) {
 		case 'skin': {
 
 			const m = new SkinMaterial( keepRealEmissive( src, p ) );
-			skinInfo.textureRoughness = ( src.roughnessMap ? textureChannelMean( src.roughnessMap, 1 ) : null ) ?? 1;
+			skinInfo.textureRoughness = ( src.roughnessMap ? skinRoughnessMean( src.roughnessMap, src.map ) : null ) ?? 1;
 			skinInfo.textureRoughness *= src.roughness ?? 1;
+			m.setTextureRoughness( skinInfo.textureRoughness );
+			// MetaHuman's packed SRMF map: its R channel is per-texel specular (cavity)
+			if ( /srmf/i.test( `${ src.roughnessMap?.name ?? '' } ${ src.roughnessMap?.image?.src ?? '' }` ) ) {
+
+				const mean = skinRoughnessMean( src.roughnessMap, src.map, 0 );
+				if ( mean ) m.setSpecularMap( mean );
+
+			}
+
 			m.ior = 1.4; // F0 ≈ 0.028, Unreal skin specular 0.35
 			m.specularIntensity = 1;
 			// pivot for the skin contrast control: the texture's typical skin colour
@@ -234,12 +283,20 @@ function buildMaterial( role, src, geometry = null ) {
 
 		default: {
 
-			const looksMetal = ( src.metalness ?? 0 ) > 0.5;
+			// a metalness map means metal only where it says so: per texel in ClothMaterial
+			const looksMetal = ( src.metalness ?? 0 ) > 0.5 && ! src.metalnessMap;
 			// clothing (opaque / alpha-tested, non-metal): per-texel fabric vs hard-part shading
 			if ( ! looksMetal && ! src.transparent ) {
 
 				const m = new ClothMaterial( keepRealEmissive( src, p ), src );
-				if ( src.alphaTest > 0 ) m.alphaTest = src.alphaTest;
+				if ( /(^|[^a-z])fur/i.test( src.name ) ) {
+
+					// fur cards: dithered coverage resolved by TRAA (soft tips) instead of a hard cut-out
+					m.alphaHash = true;
+					m.alphaTest = 0;
+					m.side = THREE.DoubleSide;
+
+				} else if ( src.alphaTest > 0 ) m.alphaTest = src.alphaTest;
 				return m;
 
 			}
@@ -347,6 +404,9 @@ export function upgradeCharacter( root, { maxAnisotropy = 8 } = {} ) {
 		if ( obj.isSkinnedMesh || obj.morphTargetInfluences ) obj.frustumCulled = false;
 		// the blend layer of hair cards is translucent: the clip layer casts the shadow
 		if ( mat.isHairCardMaterial && mat.blend ) obj.castShadow = false;
+		// fur cards: thousands of overlapping cards shadowing each other turned the whole collar near
+		// black (the cards are coarse, so it isn't soft self-shadowing); GTAO still darkens its depths
+		if ( /(^|[^a-z])fur/i.test( src.name ) ) obj.castShadow = false;
 
 	} );
 

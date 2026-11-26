@@ -11,8 +11,9 @@
 ```
 pre-pass (depth, normals, velocity)            ← MRT, alpha-hashed materials discard here too
   ├─ GTAO (half-res, temporal)  → indirect light only (builtinAOContext)
-  └─ screen-space contact shadows (key light) → builtinShadowContext
-scene pass (output + diffuseColor MRT)
+  └─ screen-space contact shadows (key light, intensity 0.5) → builtinShadowContext
+scene pass (output + diffuseColor + skinIrradiance MRT)
+  → skin SSS (separable blur of the skin's diffuse irradiance, composited under the specular)
   → [SSGI composite on Ultra] → + bloom → TRAA → [DoF] → tone map → sharpen
   → image saturation / hue → vignette + grain
 ```
@@ -50,7 +51,28 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
 ## Materials
 
 * **SkinMaterial** — PhysicalLightingModel subclass: per-channel normal blur, wrapped red-tinted
-  diffuse, dual-lobe GGX (0.75×/1.3× roughness), back-scatter. Shared uniforms `skinParams`.
+  diffuse, dual-lobe GGX (0.75×/1.3× roughness; `lobeMix` = weight of the 0.75× lobe, so 0.15 =
+  Unreal's Lobe Mix 0.85 on the 1.3× lobe), back-scatter limited to edge-on surfaces (no thickness
+  term: unrestricted, a light behind the head shone through the whole face). Shared uniforms
+  `skinParams`; per material `albedoScale` (`Character.setSkinAlbedoScale`, see Shared config).
+  `finish()` writes the diffuse irradiance (direct + indirect diffuse / albedo) to the material's
+  `mrtNode` output `skinIrradiance` (alpha = skin mask).
+* **Skin SSS** (`src/viewer/SkinSSS.js`) — Jimenez's Separable SSS (BSD, the technique behind
+  Unreal's "Separable" Subsurface Profile path): 25-tap horizontal + vertical blur of
+  `skinIrradiance` with d'Eon's sum-of-Gaussians profile stretched per channel (`falloff` 1 / 0.37 /
+  0.3), sized in world millimetres (±3 mm × `width`, default 3 → ±9 mm) and projected by depth. Taps
+  off the skin or across a depth step larger than their offset fall back to the centre (no bleeding
+  into eyes, hair, cloth). PostFX adds `albedo × (blurred − original)` irradiance: albedo is applied
+  after scattering (Unity HDRP's choice for scanned albedo), so pores stay sharp while light, shadow
+  edges and AO soften and redden, and specular is never blurred. `strength` = scattered fraction
+  per channel (0.85 / 0.6 / 0.45). Cost ≈ 0.2 ms at 1024×768.
+* **Skin pore detail** (`SkinMaterial.js`, `SkinMicroNormal.js`) — every MetaHuman head shares one
+  UV layout, so one tiling micro-normal fits all: a 512² tile generated at startup (Worley grooves +
+  pores, height in alpha), or `/Textures/SkinMicroNormal.png` if present (tangent space, GL green-up,
+  tileable), whiteout-blended into the baked normal (`microNormal` 0.5, `microTiling` 16 repeats per
+  UV). `specularIntensityNode` (F0 and F90 scale) = SRMF S / its skin average (`cavity`, only when
+  the roughness map is named `*SRMF*`, i.e. Formal M3; the others' "roughness" maps have no S) ×
+  micro height / its average (`microCavity` 0.6). Both average to 1 with distance (mips).
 * **EyeMaterial** — MetaHuman eyes are plain spheres with a planar-projected texture (iris at UV
   0.5,0.5, radius ≈ 0.152). `prepareEyeGeometry()` fits, per eyeball, centre / gaze axis / UV→eye
   mapping and stores them as attributes (`tangent` = +u axis so it is skinned; interleaved
@@ -65,17 +87,42 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
   in a bbox (meters, glTF axes, the target model's character space), per-strand width + root UV,
   strands shuffled so any prefix is a uniform subsample.
 * GPU data (WebGPU): instanced, one instance per strand, no vertex attributes. Two read-only
-  storage buffers hold 12 bytes per strand point (unorm16 position + strand parameter t, snorm8
+  storage buffers hold 12 bytes per strand point (unorm16 position + curvature, snorm8
   tangent + width); a shared index buffer for one strand's ribbon (2 vertices per point) keeps
   vertex reuse, so the shader reads point `vertexIndex / 2` of strand `instanceIndex`. The mesh
   matrix dequantises; `setupPosition` assigns `positionPrevious` from the centreline so TRAA motion
   vectors stay right. CPU copies are dropped after upload. WebGL 2 fallback: per-vertex attributes
   (`position` uint16x4, `hairTan` snorm8x4) + a full index buffer.
+  The 16 bits after z hold the point's curvature (turn angle per meter at the nearest segment
+  joint, sqrt-encoded up to `MAX_CURVATURE` = 8000 rad/m), precomputed in `buildGeometry`. The
+  strand parameter t is not stored: the shader derives it from `vertexIndex` (point index / (P − 1)).
 * Vertex shader (`positionNode`): camera-facing ribbon in world space, min on-screen width
   0.9 px with coverage = real width / drawn width → alphaHash → TRAA. Same node is reused by the
-  shadow pass (ribbons face the light); `maskShadowNode` hashes coverage into the shadow map.
-* Shading: custom `LightingModel` — Kajiya-Kay diffuse with a volume-normal wrap, Marschner-style
-  R / TRT (shifted tangents, per-strand sparkle) / TT (back-lit) lobes, env diffuse + spec, AO.
+  shadow pass (ribbons face the light); `maskShadowNode` hashes coverage into the shadow map,
+  with the threshold offset by the strand's random value (`.add( rand ).fract()`) so overlapping
+  strands add up instead of passing or failing together.
+* Facial layers (brows / beard / moustache) use `temporalDither` instead of alphaHash: the
+  coverage threshold is interleaved gradient noise + golden-ratio steps per frame + the strand's
+  random value. Without the per-strand offset every strand in a pixel shared one threshold, so k
+  strands of coverage c covered it with probability ~c instead of 1 − (1 − c)^k and the beard
+  thinned out as the camera moved back.
+* Shading: custom `LightingModel` (`HairLightingModel`, also used by `HairCards.js`) — Kajiya-Kay
+  diffuse with a volume-normal wrap, Marschner-style R / TRT (shifted tangents, per-strand sparkle)
+  / TT (back-lit) lobes, env diffuse + spec, AO.
+* Specular anti-aliasing: the vertex shader turns the stored curvature into the angle the strand
+  turns over `specularAA` pixels (`frameParams.specularAA`, default 8, 0 = off) at its distance,
+  and passes its square (clamped to 1) as the `vHairTangentVariance` varying. The R / TRT lobe
+  exponent n becomes `n / (1 + n * variance)` (Toksvig-like), so tight curls seen from afar get
+  wide, stable highlights instead of sparkle. Hair cards pass no variance (0 = unchanged).
+* Render style (`HairStrands.style`, `setStyle()`, panel "Render style", saved as `style` per layer
+  in `Settings/Default.json`): `'strands'` (default, everything above) or `'preview'`, a port of
+  the Groom-Preview fur demo (`previewHairShading`): opaque ribbons (no alphaHash, no shadow
+  casting, `lights = false`) that taper to a fine tip, shaded from one key light, one rim light and
+  a hemisphere fill derived from the hair colours, with Beer-Lambert self-shadowing (depth from the
+  layer's `density` uniform), follicle AO, R / TRT lobes (with the same specular AA), forward
+  scattering and a cylinder profile across the ribbon. `syncPreviewLights` copies the studio's key
+  light (shadow caster) and the light most behind the character (rim) into `previewLights` every
+  frame, intensities / π; the fill follows the environment intensity. The LOD fade still applies.
 * Colour: root → tip gradient (`tipBlend`), per-strand / clump (MaterialX noise) / along-strand
   variation, stray light strands, darker roots; melanin + redness ramps (`melaninColor`) set root
   and tip colour.
@@ -184,7 +231,7 @@ Idle.fbx` + `FaceAnimations/MetaHuman Idle.json`, Unreal's `Technical_Loops/Idle
 and the timeline are the body's; another body clip stops it. It's the default idle
 (`DEFAULTS.idleAnimation`).
 
-## Per-character settings (`src/viewer/Settings.js`)
+## Shared config (`src/viewer/Settings.js`)
 
 `captureSettings( viewer )` / `applySettings( viewer, data, { animations } )` turn everything the
 panel controls into plain JSON and back: quality, lighting (preset, rotation, light scale,
@@ -195,13 +242,21 @@ density, LOD, follow face), post processing (`settings` switches + `uniforms` va
 because both have `grain` / `vignette`) and the animation tab (clip, speed, crossfade, loop,
 paused, face idle). Missing keys keep their current value, so partial files work.
 
-Storage (`src/main.js`): `Settings/<model file name>.json` (e.g. `Settings/Pia.json`). In dev the
-panel's **Save** POSTs to `/__settings` (a small plugin in `vite.config.js`) which writes the file;
-`GET /__settings?file=` reads it back fresh (`Settings/` is excluded from the watcher so saving
-doesn't reload the page). A static build bundles the files present at build time and saves to
-`localStorage` instead (+ **Export** to download a JSON). Every character load applies its saved
-settings, or the startup state when it has none (so looks don't leak between characters);
-**Reset** re-applies the startup state.
+Storage (`src/main.js`): **one config for every character**, `Settings/Default.json` (`CONFIG`). Every
+character load applies it (or the startup state while there is none), so all characters share one
+look; the panel's **Config** section **Save** overwrites it. Which groom file a layer wears (`groom`)
+is left out of the saved file, since a groom only fits its own character; everything else is shared.
+Skin roughness is normalised per character (`SKIN_ROUGHNESS_REF`, the maps average 0.42 to 0.95), so
+the shared Roughness value gives every character the same average skin roughness. The one
+per-character value is `skinAlbedoScale` (`{ "<model file>": k }`, 1 when missing): baked "complete"
+head maps with AO in them (Chinese F V1, Firefighter M, Pia) use 2, clean MetaHuman albedo exports
+(Formal M3) 1. It is only edited in the file; Save keeps it. The screen-space SSS parameters are
+saved as `sss` (`width`, `strength`, `falloff`).
+Older per-character files (`Settings/<model>.json`) are no longer read. In dev, Save POSTs to
+`/__settings` (a small plugin in `vite.config.js`) which writes the file; `GET /__settings?file=`
+reads it back fresh (`Settings/` is excluded from the watcher so saving doesn't reload the page). A
+static build bundles `Default.json` as it was at build time and saves to `localStorage` instead
+(+ **Export** to download it). **Reset** re-applies the startup state.
 
 ## UI
 

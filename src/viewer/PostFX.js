@@ -11,6 +11,7 @@ import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
+import { skinSSS } from './SkinSSS.js';
 
 /**
  * Frame graph (all HDR until tone mapping):
@@ -19,7 +20,7 @@ import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
  *     ├─ GTAO  ─┐ (applied to indirect light only, like Unreal)
  *     └─ contact shadows (screen-space, key light) ─┐
  *   scene pass ◄────────────────────────────────────┘
- *     → [SSGI composite] → + bloom → TRAA → [DoF] → tone map → sharpen → saturation / hue / contrast → vignette + grain
+ *     → [skin SSS: separable blur of the skin's diffuse irradiance] → [SSGI composite] → + bloom → TRAA → [DoF] → tone map → sharpen → saturation / hue / contrast → vignette + grain
  */
 export class PostFX {
 
@@ -36,7 +37,8 @@ export class PostFX {
 			dof: false,
 			sharpen: true,
 			grain: true,
-			vignette: true
+			vignette: true,
+			skinSSS: true
 		};
 
 		this.uniforms = {
@@ -90,9 +92,14 @@ export class PostFX {
 		// ---- scene pass
 		const scenePass = pass( scene, camera, { samples: 0 } );
 		scenePass.name = 'Scene';
-		scenePass.setMRT( mrt( { output, diffuseColor } ) );
+		// skinIrradiance: written by SkinMaterial only (rgb = diffuse irradiance, a = skin mask)
+		scenePass.setMRT( mrt( { output, diffuseColor, skinIrradiance: vec4( 0 ) } ) );
 		scenePass.getTexture( 'diffuseColor' ).type = THREE.UnsignedByteType;
+		scenePass.getTexture( 'skinIrradiance' ).type = THREE.HalfFloatType;
 		this.scenePass = scenePass;
+
+		// ---- skin subsurface scattering
+		this.skinSSSPass = skinSSS( scenePass.getTextureNode( 'skinIrradiance' ), scenePass.getTextureNode( 'depth' ), camera );
 
 		this.rebuild();
 
@@ -109,7 +116,9 @@ export class PostFX {
 			this.sssPass = sss( this.depth, this.camera, light );
 			this.sssPass.maxDistance.value = 0.06;
 			this.sssPass.thickness.value = 0.012;
-			this.sssPass.shadowIntensity.value = 0.85;
+			// unblurred, so kept partial: at 0.85 their noise under facial hair, spread by the skin SSS blur,
+			// flickered (4.5 % of face-shot pixels changing per frame vs 1.8 % at 0.4)
+			this.sssPass.shadowIntensity.value = 0.5;
 			this.sssPass.useTemporalFiltering = true;
 
 		}
@@ -131,7 +140,17 @@ export class PostFX {
 		scenePass.contextNode = ctx;
 		scenePass.needsUpdate = true;
 
-		const color = scenePass.getTextureNode( 'output' );
+		let color = scenePass.getTextureNode( 'output' );
+		if ( s.skinSSS ) {
+
+			// swap the skin's sharp diffuse for the scattered one: albedo * (blurred - original irradiance)
+			const irradiance = scenePass.getTextureNode( 'skinIrradiance' );
+			const albedo = scenePass.getTextureNode( 'diffuseColor' ).rgb;
+			const scattered = this.skinSSSPass.getTextureNode().rgb.sub( irradiance.rgb ).mul( albedo ).mul( irradiance.a );
+			color = vec4( color.rgb.add( scattered ), color.a );
+
+		}
+
 		let beauty = color;
 
 		if ( s.ao === 'ssgi' ) {

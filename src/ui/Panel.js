@@ -1,11 +1,12 @@
 import { LIGHT_PRESETS } from '../viewer/Studio.js';
 import { QUALITY, TONE_MAPPINGS } from '../viewer/Viewer.js';
 import { EXPRESSIONS } from '../viewer/Character.js';
-import { skinParams, skinInfo } from '../viewer/materials/SkinMaterial.js';
+import { skinParams, SKIN_ROUGHNESS_REF } from '../viewer/materials/SkinMaterial.js';
 import { hairParams, browParams, beardParams, mustacheParams } from '../viewer/hair/HairStrands.js';
 import { eyeParams } from '../viewer/materials/EyeMaterial.js';
 import { clothParams } from '../viewer/materials/ClothMaterial.js';
 import { teethParams } from '../viewer/materials/TeethMaterial.js';
+import { sssParams } from '../viewer/SkinSSS.js';
 
 const h = ( tag, attrs = {}, ...children ) => {
 
@@ -357,6 +358,12 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 		groomInfo.set( layer, info );
 		return section( title,
 			toggle( 'Strands', { value: layer.enabled, onChange: ( v ) => layer.setEnabled( v ) } ),
+			select( 'Render style', { options: { strands: 'Scene-lit strands', preview: 'Groom-Preview (opaque, own lighting)' }, value: layer.style, onChange: async ( v ) => {
+
+				await layer.setStyle( v );
+				render();
+
+			} } ),
 			list.length > 1 ? select( 'Groom', { options: Object.fromEntries( list.map( ( e ) => [ e.url, e.name ] ) ), value: layer.current?.url, onChange: async ( url ) => {
 
 				await layer.load( list.find( ( e ) => e.url === url ) );
@@ -442,7 +449,7 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 
 	};
 
-	// ---- per-character settings (save / reset / export / import) ---------------------
+	// ---- the shared config (save / reset / export / import) ---------------------------
 	const settingsFile = h( 'input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
 
 		const file = settingsFile.files[ 0 ];
@@ -474,8 +481,8 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 
 		};
 
-		return section( 'Character settings',
-			h( 'p', { class: 'hint' }, `Every look and animation setting below, saved for ${characterSettings.name} and applied whenever it loads.` ),
+		return section( 'Config',
+			h( 'p', { class: 'hint' }, `One config for all characters (${characterSettings.file}): every look and animation setting, applied whenever any character loads. Save overwrites it.` ),
 			h( 'div', { class: 'chips' },
 				h( 'button', { onclick: busy( () => characterSettings.save() ) }, 'Save' ),
 				h( 'button', { onclick: busy( () => characterSettings.reset() ) }, 'Reset' ),
@@ -532,14 +539,22 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 
 			section( 'Skin',
 				toggle( 'Subsurface', { value: skinParams.enabled.value > 0.5, onChange: ( v ) => skinParams.enabled.value = v ? 1 : 0 } ),
+				// screen-space diffusion (SkinSSS.js): the kernel reaches ±3 mm × this width
+				toggle( 'Scatter blur', { value: post.settings.skinSSS, onChange: ( v ) => post.set( 'skinSSS', v ) } ),
+				slider( 'Scatter radius', { min: 0, max: 6, value: sssParams.width, format: ( v ) => ( v * 3 ).toFixed( 1 ) + 'mm', onInput: ( v ) => sssParams.width = v } ),
 				slider( 'Brightness', { min: 0.5, max: 3, value: skinParams.albedoGain.value, onInput: ( v ) => skinParams.albedoGain.value = v } ),
 				slider( 'Contrast', { min: 0.5, max: 2, value: skinParams.contrast.value, onInput: ( v ) => skinParams.contrast.value = v } ),
 				slider( 'Saturation', { min: 0, max: 1.5, value: skinParams.saturation.value, onInput: ( v ) => skinParams.saturation.value = v } ),
-				// shown as the effective average skin roughness: 0 = glossy/wet, 1 = fully matte
-				slider( 'Roughness', { min: 0.05, max: 1, value: Math.min( 1, skinInfo.textureRoughness * skinParams.roughnessMul.value ),
-					onInput: ( v ) => skinParams.roughnessMul.value = v / Math.max( skinInfo.textureRoughness, 0.01 ) } ),
+				// the average skin roughness, the same on every character: 0 = glossy/wet, 1 = fully matte
+				slider( 'Roughness', { min: 0.05, max: 1, value: Math.min( 1, SKIN_ROUGHNESS_REF * skinParams.roughnessMul.value ),
+					onInput: ( v ) => skinParams.roughnessMul.value = v / SKIN_ROUGHNESS_REF } ),
 				slider( 'Scatter', { min: 0, max: 1.5, value: skinParams.wrap.value.x / 0.42, onInput: ( v ) => skinParams.wrap.value.set( 0.42 * v, 0.16 * v, 0.08 * v ) } ),
 				slider( 'Normal', { min: 0, max: 3, value: ch.skinNormalStrength ?? 1, onInput: ( v ) => ch.setSkinNormalStrength( v ) } ),
+				// pore-level detail: tiling micro-normal (shared MetaHuman UVs) and specular cavity
+				slider( 'Micro detail', { min: 0, max: 2, value: skinParams.microNormal.value, onInput: ( v ) => skinParams.microNormal.value = v } ),
+				slider( 'Micro tiling', { min: 10, max: 120, step: 1, format: ( v ) => v.toFixed( 0 ), value: skinParams.microTiling.value, onInput: ( v ) => skinParams.microTiling.value = v } ),
+				slider( 'Pore specular', { min: 0, max: 1.5, value: skinParams.cavity.value, onInput: ( v ) => skinParams.cavity.value = v } ),
+				slider( 'Micro cavity', { min: 0, max: 1.5, value: skinParams.microCavity.value, onInput: ( v ) => skinParams.microCavity.value = v } ),
 				slider( 'Softness', { min: 0, max: 1, value: skinParams.normalBlur.value.x, onInput: ( v ) => skinParams.normalBlur.value.set( v, v * 0.53, v * 0.3 ) } ),
 				slider( 'Back scatter', { min: 0, max: 1.5, value: skinParams.backScatter.value, onInput: ( v ) => skinParams.backScatter.value = v } ),
 				slider( 'Specular', { min: 0, max: 2, value: skinParams.specular.value, onInput: ( v ) => skinParams.specular.value = v } ),

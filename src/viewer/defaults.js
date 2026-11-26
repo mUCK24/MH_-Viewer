@@ -10,9 +10,9 @@ export const DEFAULTS = {
 	floorShadow: 0.29,
 	turntableSpeed: - 17, // deg/s (turntable itself starts off)
 	quality: 'high',
-	skinNormalStrength: 1.92,
+	skinNormalStrength: 1, // pore detail at full strength already; more made the skin crunchy
 	post: {
-		ao: 'ssgi',
+		ao: 'gtao', // AO on indirect light only (SSGI's composite also darkens direct light and highlights)
 		contactShadows: true,
 		bloom: true,
 		dof: true,

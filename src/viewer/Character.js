@@ -384,6 +384,17 @@ export class Character {
 
 	}
 
+	/**
+	 * Per-character skin albedo multiplier (Settings/Default.json `skinAlbedoScale`, by model): 1 for a
+	 * clean albedo export, ~2 for baked "complete" head maps that already contain AO.
+	 */
+	setSkinAlbedoScale( k ) {
+
+		this.skinAlbedoScale = k;
+		this.root?.traverse( ( o ) => o.material?.isSkinMaterial && o.material.setAlbedoScale( k ) );
+
+	}
+
 	/** Scales the skin normal map relative to the authored strength (1 = as exported). */
 	setSkinNormalStrength( k ) {
 

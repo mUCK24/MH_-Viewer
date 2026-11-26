@@ -4,3 +4,8 @@ dist
 *.local
 # 325 MB (8K PNG textures): over GitHub's 100 MB file limit, copied by hand
 Models/Stephane.glb
+# characters (~4.4 GB, one file over GitHub's 100 MB limit): shared separately. The three
+# characters already in the repo (Pia, Chinese_F_V1, Firefighter_M) stay tracked.
+Models/*.glb
+# share packages (zips of the viewer)
+Share/

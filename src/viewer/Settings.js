@@ -3,6 +3,7 @@ import { eyeParams } from './materials/EyeMaterial.js';
 import { clothParams } from './materials/ClothMaterial.js';
 import { teethParams } from './materials/TeethMaterial.js';
 import { hairParams, browParams, beardParams, mustacheParams } from './hair/HairStrands.js';
+import { sssParams } from './SkinSSS.js';
 
 /**
  * Per-character settings: a plain JSON snapshot of everything the panel controls (lighting,
@@ -45,6 +46,7 @@ function captureGroom( layer, params ) {
 		density: layer.density,
 		lod: layer.lod,
 		followMorphs: layer.followMorphs,
+		style: layer.style,
 		...dumpUniforms( params, GROOM_UNIFORMS )
 	};
 
@@ -80,6 +82,7 @@ async function applyGroom( layer, params, g, { applyLod = true } = {} ) {
 	}
 
 	if ( g.followMorphs !== undefined && g.followMorphs !== layer.followMorphs ) await layer.setFollowMorphs( g.followMorphs );
+	if ( g.style !== undefined && g.style !== layer.style ) await layer.setStyle( g.style );
 	layer.setEnabled( g.enabled ?? true );
 	if ( g.melanin !== undefined ) layer.melanin = g.melanin;
 	if ( g.redness !== undefined ) layer.redness = g.redness;
@@ -117,6 +120,7 @@ export function captureSettings( viewer ) {
 			skinNormalStrength: ch.skinNormalStrength
 		},
 		skin: dumpUniforms( skinParams ),
+		sss: { width: sssParams.width, strength: [ ...sssParams.strength ], falloff: [ ...sssParams.falloff ] },
 		eyes: dumpUniforms( eyeParams ),
 		cloth: dumpUniforms( clothParams ),
 		teeth: dumpUniforms( teethParams ),
@@ -170,6 +174,7 @@ export async function applySettings( viewer, s, { animations = [], faceAnimation
 	}
 
 	loadUniforms( skinParams, s.skin );
+	if ( s.sss ) for ( const k of [ 'width', 'strength', 'falloff' ] ) if ( s.sss[ k ] !== undefined ) sssParams[ k ] = s.sss[ k ];
 	loadUniforms( eyeParams, s.eyes );
 	loadUniforms( clothParams, s.cloth );
 	loadUniforms( teethParams, s.teeth );

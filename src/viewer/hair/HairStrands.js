@@ -4,7 +4,7 @@ import {
 	attribute, vertexIndex, uniform, varying, vec3, vec4, float, cross, mix, max, smoothstep, hash,
 	modelWorldMatrix, modelWorldMatrixInverse, cameraViewMatrix, cameraPosition, positionViewDirection,
 	diffuseColor, screenCoordinate, interleavedGradientNoise, BRDF_Lambert, mx_noise_float, textureLoad, ivec2,
-	storage, positionPrevious, unpackUnorm2x16, unpackSnorm4x8, select, uint, instanceIndex, frameId
+	ambientOcclusion, storage, positionPrevious, unpackUnorm2x16, unpackSnorm4x8, select, uint, instanceIndex, frameId
 } from 'three/tsl';
 
 /**
@@ -32,7 +32,20 @@ import {
 // per-frame, from the main camera; shared by every groom
 const frameParams = {
 	pixelSize: uniform( 0.001 ), // world size of one pixel at 1 m
-	eye: uniform( new THREE.Vector3() )
+	eye: uniform( new THREE.Vector3() ),
+	// specular anti-aliasing footprint (pixels, 0 = off): highlights are widened by how far the strand
+	// turns over this length. Several pixels, not one, because a pixel (and TRAA's history) also
+	// averages neighbouring curls that point elsewhere. 8 halves the flicker of a short curly groom
+	// at a face shot (4.8 % -> 2.7 % of pixels changing per frame, 1.8 % without any highlights).
+	specularAA: uniform( 8 ),
+	// how much of the screen-space AO (GTAO) also darkens direct light on hair: a groom is a
+	// volume that shadows itself far more finely than the shadow map resolves, so without this
+	// the strands deep inside it catch full highlights and the hair reads grey / white
+	directAO: uniform( 1 ),
+	// direct R / TRT highlight strength of every strand groom. The normalised Kajiya-Kay lobes peak
+	// several times above Marschner's R (~5 % Fresnel): at 1 a key light saturated dark hair into
+	// white streaks (Pia's bob); 0.15 leaves a soft sheen band
+	highlight: uniform( 0.15 )
 };
 
 /** Look controls of one groom (each groom layer has its own set, shared with the UI). */
@@ -51,6 +64,7 @@ function groomParams( { color, tipColor, tipBlend, variation, shine, minPixels =
 		lodFade: uniform( 1 ),
 		// minimum ribbon width on screen (pixels); thinner strands are drawn this wide with less coverage
 		minPixels: uniform( minPixels ),
+		density: uniform( 1 ), // the layer's density control (preview style: self-shadow depth, ribbon width)
 		...frameParams
 	};
 
@@ -188,8 +202,9 @@ function fetchHeader( entry ) {
  * Strand data for the GPU.
  *
  * WebGPU: instanced, one instance per strand, no vertex attributes. Two read-only storage buffers
- * hold one entry per strand *point* (12 bytes): [x | y << 16, z | t << 16] (unorm16, t = strand
- * parameter) and the tangent + width as snorm8x4. A single strand's ribbon (2 vertices per point)
+ * hold one entry per strand *point* (12 bytes): [x | y << 16, z | c << 16] (unorm16, c = curvature,
+ * sqrt-encoded up to MAX_CURVATURE) and the tangent + width as snorm8x4. The strand parameter t is
+ * not stored: it is the point's index along the strand. A single strand's ribbon (2 vertices per point)
  * is the shared, tiny index buffer, so the GPU still reuses each vertex for both triangles; the
  * shader reads point = vertexIndex / 2 of strand instanceIndex. About 4x less memory than per-vertex
  * attributes + a full index buffer, and LOD is just the instance count.
@@ -197,6 +212,8 @@ function fetchHeader( entry ) {
  * WebGL 2 fallback (no storage buffers in vertex shaders): two vertices per point as attributes
  * (`position` = uint16x4, `hairTan` = snorm8x4) and an index buffer.
  */
+const MAX_CURVATURE = 8000; // rad / m, i.e. a full turn every ~0.8 mm
+
 function buildGeometry( hair, useStorage ) {
 
 	const { count, points: P, min, max, positions, widths } = hair;
@@ -204,16 +221,30 @@ function buildGeometry( hair, useStorage ) {
 	const nPoints = count * P;
 	const segments = count * ( P - 1 );
 
-	// per point: quantised position, strand parameter, snorm8 tangent, width (1..127)
+	// per point: quantised position, curvature, snorm8 tangent, width (1..127)
 	const p = ( s, i, c ) => min[ c ] + positions[ ( s * P + i ) * 3 + c ] / 65535 * size[ c ];
+	// turn angle per meter at the joint of the segments j - 1 -> j and j -> j + 1
+	const curvature = ( s, j ) => {
+
+		const ax = p( s, j, 0 ) - p( s, j - 1, 0 ), ay = p( s, j, 1 ) - p( s, j - 1, 1 ), az = p( s, j, 2 ) - p( s, j - 1, 2 );
+		const bx = p( s, j + 1, 0 ) - p( s, j, 0 ), by = p( s, j + 1, 1 ) - p( s, j, 1 ), bz = p( s, j + 1, 2 ) - p( s, j, 2 );
+		const la = Math.sqrt( ax * ax + ay * ay + az * az ), lb = Math.sqrt( bx * bx + by * by + bz * bz );
+		if ( la === 0 || lb === 0 ) return 0;
+		const cos = ( ax * bx + ay * by + az * bz ) / ( la * lb );
+		return Math.acos( Math.min( 1, Math.max( - 1, cos ) ) ) * 2 / ( la + lb );
+
+	};
+
 	const point = ( s, i, out ) => {
 
 		const a = Math.max( 0, i - 1 ), b = Math.min( P - 1, i + 1 );
 		let tx = p( s, b, 0 ) - p( s, a, 0 ), ty = p( s, b, 1 ) - p( s, a, 1 ), tz = p( s, b, 2 ) - p( s, a, 2 );
 		const l = Math.hypot( tx, ty, tz ) || 1;
-		out.t = Math.round( i / ( P - 1 ) * 65535 );
 		out.tx = Math.round( tx / l * 127 ); out.ty = Math.round( ty / l * 127 ); out.tz = Math.round( tz / l * 127 );
 		out.w = Math.max( 1, Math.round( widths[ s ] / 65535 * 127 ) );
+		// curvature at the segment joint nearest this point, sqrt-encoded
+		const k = P < 3 ? 0 : curvature( s, Math.min( P - 2, Math.max( 1, i ) ) );
+		out.curl = Math.round( Math.sqrt( Math.min( 1, k / MAX_CURVATURE ) ) * 65535 );
 		return out;
 
 	};
@@ -231,7 +262,7 @@ function buildGeometry( hair, useStorage ) {
 			const k = s * P + i;
 			point( s, i, q );
 			pos[ k * 2 ] = ( positions[ k * 3 ] | ( positions[ k * 3 + 1 ] << 16 ) ) >>> 0;
-			pos[ k * 2 + 1 ] = ( positions[ k * 3 + 2 ] | ( q.t << 16 ) ) >>> 0;
+			pos[ k * 2 + 1 ] = ( positions[ k * 3 + 2 ] | ( q.curl << 16 ) ) >>> 0;
 			tan[ k ] = ( ( q.tx & 255 ) | ( ( q.ty & 255 ) << 8 ) | ( ( q.tz & 255 ) << 16 ) | ( ( q.w & 255 ) << 24 ) ) >>> 0;
 
 		}
@@ -259,7 +290,7 @@ function buildGeometry( hair, useStorage ) {
 			for ( let side = 0; side < 2; side ++ ) {
 
 				const v = k * 2 + side;
-				pos.set( [ positions[ k * 3 ], positions[ k * 3 + 1 ], positions[ k * 3 + 2 ], q.t ], v * 4 );
+				pos.set( [ positions[ k * 3 ], positions[ k * 3 + 1 ], positions[ k * 3 + 2 ], q.curl ], v * 4 );
 				tan.set( [ q.tx, q.ty, q.tz, side ? q.w : - q.w ], v * 4 ); // sign = ribbon side
 
 			}
@@ -274,7 +305,7 @@ function buildGeometry( hair, useStorage ) {
 
 		}
 
-		// 'position' is the quantised strand point (0..1 in the groom bbox, w = strand parameter);
+		// 'position' is the quantised strand point (0..1 in the groom bbox, w = curvature);
 		// the mesh matrix dequantises it. Keeping it as the real position attribute means the
 		// velocity pass (positionPrevious) tracks the strand centreline for TRAA.
 		g.setAttribute( 'position', new THREE.BufferAttribute( pos, 4, true ) );
@@ -303,9 +334,12 @@ export class HairLightingModel extends LightingModel {
 
 	}
 
-	direct( { lightDirection, lightColor, reflectedLight } ) {
+	direct( { lightDirection, lightColor: incoming, reflectedLight } ) {
 
+		// self-occlusion of the groom volume (see frameParams.directAO)
+		const lightColor = incoming.mul( mix( 1, ambientOcclusion, frameParams.directAO ) );
 		const { T, N, rand } = this.strand;
+		const tangentVariance = this.strand.tangentVariance ?? float( 0 ); // hair cards have none
 		const L = lightDirection, V = positionViewDirection;
 		const albedo = diffuseColor.rgb;
 		const shine = this.params.shine;
@@ -319,8 +353,15 @@ export class HairLightingModel extends LightingModel {
 		reflectedLight.directDiffuse.addAssign( lightColor.mul( BRDF_Lambert( { diffuseColor: albedo } ) ).mul( diffuse ) );
 
 		// specular lobes (Scheuermann-style shifted tangents)
+		// Specular anti-aliasing: where a strand turns a lot within one pixel (tight curls seen from
+		// a distance) a sharp lobe hits or misses at random per pixel and frame, and TRAA smears
+		// that sparkle into grey noise. The lobe is widened by the tangent's angular variance
+		// within the pixel (Toksvig-like: 1/n' = 1/n + variance); the lobe normalisation keeps its
+		// energy.
 		const H = L.add( V ).normalize();
-		const lobe = ( shift, exponent ) => {
+		const lobe = ( shift, sharpness ) => {
+
+			const exponent = sharpness.div( sharpness.mul( tangentVariance ).add( 1 ) );
 
 			const t = T.add( N.mul( shift ) ).normalize();
 			const th = t.dot( H );
@@ -338,12 +379,17 @@ export class HairLightingModel extends LightingModel {
 		// params.specular (optional): overall highlight strength (hair cards are planar, so a whole
 		// card lights up at once where strands would only catch a few highlights)
 		const strength = this.params.specular ?? float( 1 );
-		const spec = vec3( R ).add( albedo.sqrt().mul( TRT ) ).mul( shine.mul( 1.2 ).add( 0.2 ) ).mul( strength );
-		reflectedLight.directSpecular.addAssign( lightColor.mul( spec ).mul( visibility ) );
+		// TRT crosses the strand twice, so it takes the pigment's colour (sqrt( albedo ) greyed dark hair)
+		const spec = vec3( R ).add( albedo.pow( 0.75 ).mul( TRT ) ).mul( shine.mul( 1.2 ).add( 0.2 ) ).mul( strength );
+		reflectedLight.directSpecular.addAssign( lightColor.mul( spec ).mul( visibility ).mul( this.params.highlight ?? float( 1 ) ) );
 
-		// TT: light passing through the strand towards the eye (back-lit rim glow)
-		const back = V.dot( L ).negate().clamp().pow( 8 ).mul( sinTL );
-		reflectedLight.directDiffuse.addAssign( lightColor.mul( albedo.sqrt() ).mul( back ).mul( 0.6 ) );
+		// TT: light passing through the strand towards the eye (back-lit rim glow). Only strands at the
+		// groom's silhouette (volume normal across the view) have light behind them that the head does
+		// not block, and the light is absorbed like the albedo (pigment) on the way through: with
+		// sqrt( albedo ) and no silhouette term a back light turned dark hair grey from the front.
+		const silhouette = N.dot( V ).abs().oneMinus().pow( 2 );
+		const back = V.dot( L ).negate().clamp().pow( 8 ).mul( sinTL ).mul( silhouette );
+		reflectedLight.directDiffuse.addAssign( lightColor.mul( albedo.pow( 0.75 ) ).mul( back ).mul( 0.6 ) );
 
 	}
 
@@ -364,6 +410,96 @@ export class HairLightingModel extends LightingModel {
 
 }
 
+// ---- "preview" render style -----------------------------------------------------------------
+// Port of the Groom-Preview fur demo's strand shading (furShaders.js: evaluatePhysicalHairShading
+// + the strand fragment shader): opaque ribbons tapering to the tip, shaded without scene lights
+// from one key light, one rim light and a hemisphere fill derived from the hair colours, with
+// Beer-Lambert self-shadowing, follicle AO, R / TRT lobes, forward scattering and a cylinder
+// profile across the ribbon. Key and rim follow the studio's lights (see HairStrands.update),
+// as the demo copies its own key light into these uniforms.
+
+export const previewLights = {
+	keyDir: uniform( new THREE.Vector3( 0.6, 0.8, 0.7 ).normalize() ), // world, towards the light
+	keyColor: uniform( new THREE.Color( '#fff7ed' ) ),
+	keyIntensity: uniform( 1.35 ),
+	rimDir: uniform( new THREE.Vector3( - 0.6, 0.4, - 0.85 ).normalize() ),
+	rimColor: uniform( new THREE.Color( '#c4b5fd' ) ),
+	rimIntensity: uniform( 1.35 ),
+	ambient: uniform( 0.62 )
+};
+
+/** evaluatePhysicalHairShading() of the demo; world-space inputs, h = 0 root .. 1 tip. */
+function previewHairShading( { worldPos, surfNormal, hairTangent, h, seed, density, params, widen } ) {
+
+	const { keyDir, keyColor, keyIntensity, rimDir, rimColor, rimIntensity, ambient } = previewLights;
+	const N = surfNormal.normalize(), T = hairTangent.normalize();
+	const V = cameraPosition.sub( worldPos ).normalize();
+	const L = keyDir.normalize(), Lrim = rimDir.normalize();
+	const base = params.color, tip = params.tipColor;
+	// the panel's Shine, scaled so the scalp default (0.5) is the demo's roughness 0.77; specular is
+	// the demo's 0.24 (the same in all its presets)
+	const roughness = params.shine.mul( - 0.54 ).add( 1.04 ).clamp( 0.05, 0.95 ), specular = float( 0.24 );
+
+	// 1. root-to-tip pigment gradient with per-strand micro-variation
+	const rootTipMix = smoothstep( 0.05, 0.92, h.pow( 0.82 ) );
+	const strandTint = mix( 0.92, 1.08, seed.mul( 13.37 ).fract() );
+	const albedo = mix( base, tip, rootTipMix ).mul( strandTint );
+
+	// 2. follicle ambient occlusion
+	const follicleAO = mix( 0.22, 1, h.clamp().pow( 0.72 ) );
+
+	// 3. Beer-Lambert self-shadowing through the coat
+	const NdotL = N.dot( L );
+	const opticalDepth = h.oneMinus().mul( density.mul( 0.55 ).add( 0.45 ) ).div( max( 0.22, NdotL.mul( 0.5 ).add( 0.55 ) ) );
+	const deepShadow = opticalDepth.mul( - 1.45 ).exp();
+	const wrapDiffuse = NdotL.add( 0.45 ).div( 1.45 ).clamp();
+
+	// Kajiya-Kay / Marschner longitudinal lobe; `widen` is this viewer's specular anti-aliasing
+	// (1 / n' = 1 / n + variance, 0 = the demo's lobe)
+	const lobe = ( t, r ) => {
+
+		const H = L.add( V ).add( 1e-6 ).normalize();
+		const dotTH = t.dot( H ).clamp( - 1, 1 );
+		const sinTH = max( 1e-5, dotTH.mul( dotTH ).oneMinus() ).sqrt();
+		const hemiVis = smoothstep( - 0.25, 0.15, N.dot( L ) );
+		const sharp = mix( 220, 10, r.mul( r ).clamp() );
+		const exponent = sharp.div( sharp.mul( widen ).add( 1 ) );
+		return hemiVis.mul( sinTH.pow( exponent ) ).mul( exponent.add( 2 ).div( 8 ) ).mul( 0.095 );
+
+	};
+
+	const shift = ( s ) => T.add( N.mul( s ) ).normalize();
+
+	// 4. primary lobe (R), shifted towards the root
+	const specR = lobe( shift( seed.sub( 0.5 ).mul( 0.05 ).sub( 0.16 ) ), roughness ).mul( specular );
+	const colorR = keyColor.mul( specR ).mul( mix( vec3( 1 ), albedo, 0.15 ) );
+
+	// 5. secondary lobe (TRT), shifted towards the tip, tinted, with per-strand glints
+	const glint = seed.mul( 62.83 ).sin().mul( 0.5 ).add( 0.75 );
+	const specTRT = lobe( shift( seed.sub( 0.5 ).mul( 0.08 ).add( 0.24 ) ), roughness.mul( 1.35 ).min( 1 ) ).mul( specular ).mul( 0.85 ).mul( glint );
+	const colorTRT = mix( albedo, tip, 0.65 ).mul( keyColor ).mul( specTRT ).mul( 1.65 );
+
+	// 6. forward scattering (TT) from the key and rim back lights
+	const forwardKey = V.dot( L.negate().add( N.mul( 0.35 ) ) ).clamp().pow( 3.2 );
+	const forwardRim = V.dot( Lrim.negate().add( N.mul( 0.4 ) ) ).clamp().pow( 2.4 );
+	const fresnelRim = max( 0, N.dot( V ) ).oneMinus().pow( 2.6 );
+	const scatterTT = keyColor.mul( forwardKey.mul( 0.38 ) )
+		.add( rimColor.mul( forwardRim.mul( 0.75 ).add( fresnelRim.mul( 0.65 ) ) ).mul( rimIntensity ) )
+		.mul( mix( base, tip, 0.75 ) ).mul( h.mul( 0.65 ).add( 0.35 ) );
+
+	// 7. hemisphere fill from the hair colours
+	const sky = mix( tip, vec3( 0.88, 0.92, 1 ), 0.65 );
+	const ground = base.mul( 0.38 );
+	const hemiFill = mix( ground, sky, N.y.mul( 0.5 ).add( 0.5 ) ).mul( ambient );
+
+	const balancedKeyTint = mix( vec3( 1 ), keyColor, 0.58 );
+	const directDiffuse = albedo.mul( balancedKeyTint ).mul( keyIntensity ).mul( wrapDiffuse ).mul( deepShadow );
+	const directSpec = colorR.add( colorTRT ).mul( keyIntensity ).mul( deepShadow ).mul( h.mul( 0.75 ).add( 0.25 ) );
+	const ambientTerm = albedo.mul( hemiFill ).mul( follicleAO );
+	return directDiffuse.add( directSpec ).add( scatterTT ).add( ambientTerm );
+
+}
+
 class HairMaterial extends THREE.MeshStandardNodeMaterial {
 
 	static get type() {
@@ -378,16 +514,19 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 	 * @param {THREE.DataTexture|null} deform per-strand root deformation (3 texels per strand:
 	 *   offset, rotation quaternion, rest root; file meters), or null for a rigid groom
 	 * @param {boolean} temporalDither coverage dithered with a per-frame threshold (facial hair, see below)
+	 * @param {string} style 'strands' (lit by the scene, sub-pixel coverage) or 'preview' (the
+	 *   Groom-Preview demo's look: opaque ribbons with their own lighting, see previewHairShading)
 	 */
-	constructor( hair, params, deform = null, buffers = null, temporalDither = false ) {
+	constructor( hair, params, deform = null, buffers = null, temporalDither = false, style = 'strands' ) {
 
 		super( { side: THREE.DoubleSide, roughness: 0.45, metalness: 0 } );
 		this.isHairMaterial = true;
+		const preview = style === 'preview';
 		this.params = params;
 		this.transparent = false;
 		// coverage -> dithered discards, resolved by TRAA (PostFX); temporalDither replaces three's
-		// alphaHash further down
-		this.alphaHash = ! temporalDither;
+		// alphaHash further down. The preview style is opaque.
+		this.alphaHash = ! temporalDither && ! preview;
 
 		const P = hair.points;
 		const size = hair.max.map( ( v, c ) => v - hair.min[ c ] );
@@ -416,7 +555,8 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 
 		let p = hp.xyz; // local = quantised bbox space; modelWorldMatrix includes the dequantisation
 		let tangentM = ht.xyz; // meters
-		const t = hp.w;
+		const t = vertexIndex.div( 2 ).mod( P ).toFloat().div( Math.max( 1, P - 1 ) ); // strand parameter, 0 root .. 1 tip
+		const curvature = hp.w.mul( hp.w ).mul( MAX_CURVATURE ); // rad / m
 
 		if ( deform ) {
 
@@ -449,7 +589,8 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 		const B = bitangent.div( max( bitangent.length(), 1e-4 ) );
 
 		const dist = params.eye.sub( worldP ).length();
-		const taper = float( 1 ).sub( t.mul( t ).mul( 0.8 ) );
+		// preview: the demo's taper to a fine tip and its slightly narrower ribbons at full density
+		const taper = preview ? float( 1 ).sub( t.pow( 1.35 ) ).mul( params.density.oneMinus().mul( 0.38 ).add( 0.82 ) ) : float( 1 ).sub( t.mul( t ).mul( 0.8 ) );
 		const width = ht.w.abs().mul( hair.maxWidth ).mul( params.widthScale ).mul( taper ).mul( params.lodWidth );
 		const minWidth = dist.mul( params.pixelSize ).mul( params.minPixels );
 		const drawWidth = max( width, minWidth );
@@ -472,9 +613,31 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 		const ribbonN = toView( cross( B, tangent ) );
 		const N = varying( mix( ribbonN, volume, 0.75 ), 'vHairNormal' ).normalize();
 		this.normalNode = N;
-		this.strand = { T, N, rand };
+		// angular variance of the strand direction within the anti-aliasing footprint (how far it turns
+		// over specularAA pixels), for the specular anti-aliasing in HairLightingModel
+		const turn = curvature.mul( dist ).mul( params.pixelSize ).mul( params.specularAA );
+		const tangentVariance = varying( turn.mul( turn ).min( 1 ), 'vHairTangentVariance' );
+		this.strand = { T, N, rand, tangentVariance };
 		// motion vectors: the strand centreline (the storage path has no 'position' attribute)
 		this.previousPositionNode = buffers ? p : null;
+
+		if ( preview ) {
+
+			// opaque ribbons (thinner than minPixels they stay minPixels wide, at full coverage),
+			// shaded without the scene lights; the LOD fade still thins strands near the cut-off
+			this.lights = false;
+			const worldPos = varying( worldP.add( offset ), 'vHairWorldPos' );
+			const surfNormal = varying( worldP.sub( centreWorld ), 'vHairWorldNormal' );
+			const hairTangent = varying( tangent, 'vHairWorldTangent' );
+			const color = previewHairShading( { worldPos, surfNormal, hairTangent, h: tv, seed: rand, density: params.density, params, widen: tangentVariance } );
+			// cylinder shading across the ribbon (-1 .. 1)
+			const across = varying( side, 'vHairSide' ).abs();
+			const roundness = across.mul( across ).mul( - 0.82 ).add( 1 ).max( 0.18 ).sqrt();
+			this.colorNode = vec4( color.mul( roundness.mul( 0.24 ).add( 0.82 ) ), 1 );
+			this.maskNode = lodFade.greaterThan( interleavedGradientNoise( screenCoordinate.xy ).add( rand ).fract() );
+			return;
+
+		}
 
 		// ---- albedo: two-tone (root -> tip along the strand) with natural variation
 		const H = params;
@@ -500,8 +663,9 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 		const root = mix( 0.7, 1, smoothstep( 0, 0.3, tv ) ); // roots sit in the groom's shadow
 		this.colorNode = vec4( base.mul( brightness ).mul( hue ).mul( root ).clamp( 0, 1 ), coverage );
 
-		// shadow map: same coverage, hashed in shadow-map space
-		this.maskShadowNode = coverage.greaterThan( interleavedGradientNoise( screenCoordinate.xy ) );
+		// shadow map: same coverage, hashed in shadow-map space (offset per strand, so overlapping
+		// strands add up instead of passing or failing together, see temporalDither below)
+		this.maskShadowNode = coverage.greaterThan( interleavedGradientNoise( screenCoordinate.xy ).add( rand ).fract() );
 
 		if ( temporalDither ) {
 
@@ -512,7 +676,11 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 			// gradient noise) lets the TRAA history average towards the true coverage (1.8 % at
 			// 1.2 px), while the strands keep their own depth, normals and motion vectors. (Alpha
 			// blending flickered least but lost the motion vectors: the beard ghosted under motion.)
-			const threshold = interleavedGradientNoise( screenCoordinate.xy ).add( frameId.toFloat().mul( 0.6180339887 ) ).fract();
+			// Each strand offsets the threshold by its own random value: with one shared threshold,
+			// the strands overlapping a pixel all pass or fail together, so k strands of coverage c
+			// covered it with probability ~c instead of 1 - (1 - c)^k, and the beard thinned out
+			// with distance as more strands piled into each pixel (under half its darkness at 4 m).
+			const threshold = interleavedGradientNoise( screenCoordinate.xy ).add( frameId.toFloat().mul( 0.6180339887 ) ).add( rand ).fract();
 			this.maskNode = coverage.greaterThan( threshold );
 
 		}
@@ -572,6 +740,8 @@ export class HairStrands {
 		this.redness = 0;
 		this.tipLighten = defaults.tipLighten;
 		this.followMorphs = facial; // roots follow the head mesh blendshapes
+		// 'strands' = scene-lit strands, 'preview' = the Groom-Preview demo's look (opaque, own lighting)
+		this.style = 'strands';
 		// Coverage-preserving LOD (see update). Scalp hair: lodBias 1.5 keeps each drawn strand at
 		// ~2/3 coverage. Facial hair is finer and sparser: lodBias 8 only starts thinning it once a
 		// strand would cover less than ~1/8 of a pixel (beard: all strands up close, ~90 % at 1 m in a
@@ -737,11 +907,11 @@ export class HairStrands {
 		const deform = this.followMorphs && this._face ? this._bindToFace( hair, rootOf ) : null;
 		const useStorage = this.viewer.renderer?.backend?.isWebGPUBackend === true;
 		const { geometry, buffers } = buildGeometry( hair, useStorage );
-		const material = new HairMaterial( hair, this.params, deform?.texture ?? null, buffers, this.kind !== 'hair' );
+		const material = new HairMaterial( hair, this.params, deform?.texture ?? null, buffers, this.kind !== 'hair', this.style );
 		const mesh = new THREE.Mesh( geometry, material );
 		if ( buffers ) freeAfterUpload( mesh, [ buffers.pos, buffers.tan ] );
 		mesh.name = LAYER_DEFAULTS[ this.kind ].name;
-		mesh.castShadow = true;
+		mesh.castShadow = this.style !== 'preview'; // the demo's strands cast no shadows
 		mesh.receiveShadow = true;
 		mesh.frustumCulled = true;
 		mesh.matrixAutoUpdate = false;
@@ -990,6 +1160,14 @@ export class HairStrands {
 
 	}
 
+	/** 'strands' or 'preview' (rebuilds the groom). */
+	async setStyle( v ) {
+
+		this.style = v;
+		if ( this.current ) await this.load( this.current );
+
+	}
+
 	/** Facial grooms: follow the blendshapes (rebuilds the groom). */
 	async setFollowMorphs( v ) {
 
@@ -1038,6 +1216,8 @@ export class HairStrands {
 		const pixelSize = 2 * Math.tan( camera.fov * Math.PI / 360 ) / h; // world size of a pixel at 1 m
 		frameParams.pixelSize.value = pixelSize;
 		camera.getWorldPosition( frameParams.eye.value );
+		if ( this.kind === 'hair' ) syncPreviewLights( this.viewer );
+		this.params.density.value = this.density;
 		if ( ! this.mesh || ! this.mesh.visible ) return;
 		this._updateDeform();
 
@@ -1116,3 +1296,52 @@ const _f0 = new THREE.Matrix4(), _f1 = new THREE.Matrix4(), _q = new THREE.Quate
 
 const _size = new THREE.Vector2();
 const _v = new THREE.Vector3();
+
+/**
+ * Preview style lights from the studio, as the demo copies its key light into its uniforms: key =
+ * the shadow-casting light, rim = the light most behind the character (+Z faces the camera).
+ * Intensities are divided by pi so the hair's albedo * intensity matches the skin's Lambert
+ * response to the same light; the hemisphere fill follows the environment intensity.
+ */
+function syncPreviewLights( viewer ) {
+
+	const studio = viewer.studio;
+	if ( ! studio ) return;
+	const dirOf = ( light, out ) => light.getWorldPosition( out ).sub( light.target.getWorldPosition( _v ) ).normalize();
+	const key = studio.keyLight ?? studio.lights[ 0 ];
+	let rim = null, rimZ = 0;
+	for ( const l of studio.lights ) {
+
+		if ( l === key ) continue;
+		const z = dirOf( l, _d ).z;
+		if ( z < rimZ ) {
+
+			rimZ = z;
+			rim = l;
+
+		}
+
+	}
+
+	const L = previewLights;
+	if ( key ) {
+
+		dirOf( key, L.keyDir.value );
+		L.keyColor.value.copy( key.color );
+		L.keyIntensity.value = key.intensity / Math.PI;
+
+	}
+
+	if ( rim ) {
+
+		dirOf( rim, L.rimDir.value );
+		L.rimColor.value.copy( rim.color );
+
+	}
+
+	L.rimIntensity.value = rim ? rim.intensity / Math.PI : 0;
+	L.ambient.value = 0.62 * ( viewer.scene.environmentIntensity ?? 1 );
+
+}
+
+const _d = new THREE.Vector3();

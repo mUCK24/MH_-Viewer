@@ -22,8 +22,9 @@ export const LIGHT_PRESETS = {
 		shadowSoftness: 0.025,
 		// Measured against the UE frame (face crop): median 107 vs 113, p99/p95 1.04 vs 1.04,
 		// p95/p50 1.50 vs 1.55, same hue. The head map is a baked "complete" map with AO in it,
-		// so the albedo lift mostly undoes that double darkening.
-		skin: { albedoGain: 1.95, saturation: 0.92, roughnessMul: 1.45, specular: 0.4, lobeMix: 0.7, wrap: [ 0.5, 0.2, 0.1 ] },
+		// so the albedo lift (1.95, now the per-character skinAlbedoScale in Settings/Default.json)
+		// mostly undoes that double darkening.
+		skin: { saturation: 0.92, roughnessMul: 1.45, specular: 0.4, lobeMix: 0.7, wrap: [ 0.5, 0.2, 0.1 ] },
 		boxes: [
 			{ dir: [ - 30, 25 ], size: [ 6, 6 ], color: [ 1, 0.98, 0.95 ], intensity: 3.2 },
 			{ dir: [ 45, 10 ], size: [ 6, 6 ], color: [ 1, 1, 1 ], intensity: 1.4 },
@@ -57,19 +58,25 @@ export const LIGHT_PRESETS = {
 		],
 		backdrop: [ '#4a4d52', '#121315' ]
 	},
+	// Near-daylight whites (~5800 K key): warm lights on top of skin's own red scattering and the
+	// ACES curve's hue skew made faces orange.
 	portrait: {
-		label: 'Warm portrait',
-		toneMapping: 'neutral',
-		ambient: [ 0.07, 0.05, 0.04 ],
+		label: 'Portrait',
+		toneMapping: 'aces',
+		exposure: 1.05,
+		shadowSoftness: 0.015,
+		ambient: [ 0.06, 0.06, 0.06 ],
 		envIntensity: 0.8,
 		boxes: [
-			{ dir: [ 35, 20 ], size: [ 4, 4 ], color: [ 1, 0.88, 0.74 ], intensity: 6 },
-			{ dir: [ - 70, 5 ], size: [ 4, 4 ], color: [ 0.95, 0.85, 0.8 ], intensity: 0.9 },
-			{ dir: [ - 140, 30 ], size: [ 1.2, 4 ], color: [ 1, 0.92, 0.8 ], intensity: 6 }
+			{ dir: [ 35, 20 ], size: [ 4, 4 ], color: [ 1, 0.97, 0.93 ], intensity: 6 },
+			{ dir: [ - 70, 5 ], size: [ 4, 4 ], color: [ 0.95, 0.95, 0.97 ], intensity: 0.9 },
+			{ dir: [ - 140, 30 ], size: [ 1.2, 4 ], color: [ 1, 0.98, 0.95 ], intensity: 6 }
 		],
 		lights: [
-			{ dir: [ 35, 20 ], color: 0xffe2c0, intensity: 3.0, shadow: true },
-			{ dir: [ - 140, 30 ], color: 0xffeedd, intensity: 2.2 }
+			{ dir: [ 35, 20 ], color: 0xfff5eb, intensity: 3.0, shadow: true },
+			// the rim casts a (half-resolution) shadow too: otherwise it lights the inside of the far ear
+			// and the eye sockets through the head
+			{ dir: [ - 140, 30 ], color: 0xf4f6ff, intensity: 2.2, castShadow: true }
 		],
 		backdrop: [ '#4b3b33', '#130e0c' ]
 	},
@@ -235,13 +242,15 @@ export class Studio {
 			const light = new THREE.DirectionalLight( def.color, def.intensity );
 			light.userData.def = def;
 			light.userData.baseIntensity = def.intensity;
-			if ( def.shadow ) {
+			// shadow: the key light (full-size map, contact shadows); castShadow: any other light (half size)
+			if ( def.shadow || def.castShadow ) {
 
+				const size = def.shadow ? this.shadowMapSize : this.shadowMapSize / 2;
 				light.castShadow = true;
-				light.shadow.mapSize.set( this.shadowMapSize, this.shadowMapSize );
+				light.shadow.mapSize.set( size, size );
 				light.shadow.bias = - 0.00015;
 				light.shadow.normalBias = 0.01;
-				this.keyLight = light;
+				if ( def.shadow ) this.keyLight = light;
 
 			}
 
@@ -258,11 +267,13 @@ export class Studio {
 	setShadowMapSize( size ) {
 
 		this.shadowMapSize = size;
-		if ( this.keyLight ) {
+		for ( const light of this.lights ) {
 
-			this.keyLight.shadow.mapSize.set( size, size );
-			this.keyLight.shadow.map?.dispose();
-			this.keyLight.shadow.map = null;
+			if ( ! light.castShadow ) continue;
+			const s = light === this.keyLight ? size : size / 2;
+			light.shadow.mapSize.set( s, s );
+			light.shadow.map?.dispose();
+			light.shadow.map = null;
 
 		}
 

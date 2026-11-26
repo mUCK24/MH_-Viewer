@@ -16,6 +16,9 @@ import {
  *   colour), wrapped diffuse (light bleeding round folds, like Unreal's cloth shading model) and a
  *   weaker dielectric specular (F0 ~ 0.02);
  * - hard parts: plain GGX with the full dielectric specular (F0 0.04), no sheen.
+ * - metal parts: per texel from the glTF metalness map (B x metallicFactor), e.g. Viking_F's helmet;
+ *   0 on the plain library exports (metallicFactor 0).
+ * - fur (a material named "Fur"): alpha-hashed cards resolved by TRAA instead of a hard 0.5 cut-out.
  * One shared set of uniforms (clothParams) drives every garment, for the UI and the settings.
  */
 export const clothParams = {
@@ -77,9 +80,10 @@ export class ClothMaterial extends THREE.MeshPhysicalNodeMaterial {
 		// roughness drives everything: per texel, from the texture (G) and the glTF factor
 		const texRough = src.roughnessMap ? texture( src.roughnessMap ).g : float( 1 );
 		const rough = texRough.mul( src.roughness ?? 1 ).mul( P.roughness ).clamp( 0.04, 1 );
-		const fabric = smoothstep( P.fabricThreshold.sub( 0.12 ), P.fabricThreshold.add( 0.12 ), rough );
+		const metal = src.metalnessMap ? texture( src.metalnessMap ).b.mul( src.metalness ?? 1 ) : float( 0 );
+		const fabric = smoothstep( P.fabricThreshold.sub( 0.12 ), P.fabricThreshold.add( 0.12 ), rough ).mul( metal.oneMinus() );
 		this.roughnessNode = rough;
-		this.metalnessNode = float( 0 );
+		this.metalnessNode = metal;
 		this.fabric = fabric;
 
 		const base = src.map ? texture( src.map ) : vec4( 1 );
