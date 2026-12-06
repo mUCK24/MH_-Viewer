@@ -4,7 +4,8 @@
 
 `Viewer.frame()` (animation loop) → camera tween → turntable → `controls.update` →
 `character.update` (mixer, expression easing, blinks/saccades) → DoF focus on the eyes →
-`hair.update` (strand LOD, eyebrow blendshape deformation) → `post.render()`.
+`hair.update` (strand LOD, eyebrow blendshape deformation) → `post.render()` → `lightGizmo.render()`
+(only while the light gizmo is on).
 
 `PostFX` frame graph (all HDR until tone mapping):
 
@@ -12,10 +13,35 @@
 pre-pass (depth, normals, velocity)            ← MRT, alpha-hashed materials discard here too
   ├─ GTAO (half-res, temporal)  → indirect light only (builtinAOContext)
   └─ screen-space contact shadows (key light) → builtinShadowContext
-scene pass (output + diffuseColor MRT)
+scene pass (output + diffuseColor + sss MRT)
+  → [skin scattering: Burley disk blur of the skin irradiance (SkinScatter.js), recombine under the albedo]
   → [SSGI composite on Ultra] → + bloom → TRAA → [DoF] → tone map → sharpen
   → image saturation / hue → vignette + grain
 ```
+
+**Lights** (`Studio.js`, Look > Lights). Presets create the lights; each keeps its settings in
+`light.userData` and `studio.applyLight()` writes them into the three.js light: `type`
+(directional / point / spot; `setLightType` swaps the light object, so hold on to the returned
+one), `dir` [azimuth, elevation] in degrees before the rig rotation, `reach` (distance in character
+radii, point / spot only; directional lights sit at 4), `baseIntensity` (× the global Light slider),
+`enabled`, `kelvin` / `color` (a picked colour wins until the temperature moves; `kelvinToColor` is
+Tanner Helland's black-body fit) and `tint` (−1 green … +1 magenta, scales green by 1 − 0.35 t),
+the colour normalised to a brightest channel of 1, plus `cone` / `penumbra` for spots. Point and
+spot intensity is stored as the brightness at the default 4 radii (candela = value × (4 r)², decay
+2), so switching type keeps the look, moving in brightens, and saved values suit every character.
+`addLight()` adds a spot aimed at the character, `removeLight()` only removes added lights. Any
+light can cast shadows (point maps capped at 1024², spot at 2048², each costs a shadow pass); the
+first caster is `keyLight` and drives the screen-space contact shadows unless it is a point light
+(they trace towards the light's target). A preset change rebuilds the lights and drops the edits;
+the environment's softboxes (reflections) belong to the preset and don't move with the lights.
+
+**Light gizmo** (`LightGizmo.js`): a ball per light in its colour plus three's `TransformControls`
+on the selected one; a click without dragging selects a ball. Directional balls sit on a sphere of
+1.2 radii and settle back onto it after a drag (only the direction counts); point / spot balls sit
+at the light, so a drag also sets the distance (`studio.setLightFromPoint`). It lives in its own
+overlay scene drawn onto the canvas after the post pipeline (tone mapping and output colour space
+switched off for that call, or three renders through its framebuffer target and replaces the
+frame), so it adds nothing to the render passes and is never blurred or hidden.
 
 `TRAA` resolves every alpha-hashed surface (lashes, hair cards, strand hair) — that's why nothing
 in the project uses alpha blending for hair.
@@ -51,6 +77,29 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
 
 * **SkinMaterial** — PhysicalLightingModel subclass: per-channel normal blur, wrapped red-tinted
   diffuse, dual-lobe GGX (0.75×/1.3× roughness), back-scatter. Shared uniforms `skinParams`.
+  Environment specular is scaled (`envSpecular`) and, with the direct specular, occluded by a
+  cavity term from the albedo (texels darker than the skin's mean, `cavity`). Its `mrtNode` writes
+  the diffuse irradiance (diffuse light / albedo, assigned in the lighting model's `finish`) and
+  the view z (< 0 marks skin) to the scene pass' `sss` target; every other material writes
+  (0, 0, 0, 1), which also replaces the skin under blended hair / cloth.
+* **SkinScatter** (screen-space subsurface scattering with Burley's normalized diffusion, like
+  Unreal's Subsurface Profile in Burley mode and Unity HDRP): one pass, 32 taps on a disk around
+  each skin pixel. Radii are importance-sampled from the red profile (Fibonacci spiral, rotated per
+  pixel and frame; TRAA averages the rotations). Each tap weighs R(r3d) / pdf(r), with r3d including
+  the depth difference, so the profile follows the surface; off-skin taps weigh 0 and the weights
+  are normalised per channel. `sssRadius` = red scattering distance d (metres; light reaches ~13 d),
+  `sssColor` = per-channel ratio of d, `sssStrength` = mix. PostFX composites
+  `colour + (scattered − irradiance) × albedo`, so light, shadow edges and normal-map pores soften
+  while albedo detail and specular stay sharp. Non-skin pixels skip the loop; the cost was within
+  measurement noise at 1280×960.
+* **HeadMaps** (`src/viewer/HeadMaps.js`, `character.headMaps`, panel Look > Head maps): runtime
+  swap of the head skin's `map` / `normalMap` / `roughnessMap`. Head materials = skin materials named
+  head/face, else the one on the mesh with the most morphs. Images decode with `createImageBitmap`
+  (no flip, no colour conversion, max 4096²) into glTF-style textures; every swap recomputes the
+  albedo mean and roughness normalisation (`skinAlbedoMean` / `skinRoughnessMean`), a loaded
+  roughness map drops the packed metalness map. Normal maps: `normalMapConvention()` correlates
+  dR/dy with dG/dx (curl of a height field's normals; glTF ≈ −0.3, Unreal DirectX ≈ +0.8) and the
+  green flip goes through `userData.baseNormalScale.y`, so the Normal slider keeps working.
 * **EyeMaterial** — MetaHuman eyes are plain spheres with a planar-projected texture (iris at UV
   0.5,0.5, radius ≈ 0.152). `prepareEyeGeometry()` fits, per eyeball, centre / gaze axis / UV→eye
   mapping and stores them as attributes (`tangent` = +u axis so it is skinned; interleaved
@@ -188,7 +237,7 @@ and the timeline are the body's; another body clip stops it. It's the default id
 
 `captureSettings( viewer )` / `applySettings( viewer, data, { animations } )` turn everything the
 panel controls into plain JSON and back: quality, lighting (preset, rotation, light scale,
-environment, exposure, tone map, shadow softness, floor shadow, backdrop colours), character
+all lights (`lights`: type, direction, distance, intensity, on, shadow, temperature / colour / tint, cone; preset lights are matched by order, `added` ones are created), environment, exposure, tone map, shadow softness, floor shadow, backdrop colours), character
 (expression, jaw, turntable speed, skin normal strength), all `skinParams` / `eyeParams`, hair and
 eyebrow layers (groom, on/off, melanin, redness, colours, tip blend, variation, width, shine,
 density, LOD, follow face), post processing (`settings` switches + `uniforms` values, kept apart
@@ -211,6 +260,6 @@ static build bundles `Default.json` as it was at build time and saves to `localS
 
 `Panel.js` builds everything with a tiny `h()` helper; sections: Model, Character settings
 (Save / Reset / Export / Import, also on the Animation tab), Lighting (+ Background
-colour), Character (expressions, jaw, turntable), Skin, Eyes, Hair, Eyebrows, Post processing
+colour), Lights (gizmo, add / remove, per-light type, on, shadow, intensity, distance, cone, temperature, tint, colour, azimuth / elevation), Character (expressions, jaw, turntable), Skin, Head maps, Eyes, Hair, Eyebrows, Post processing
 (+ Image saturation / hue), Performance. Panel controls write straight into shared uniforms
 (`skinParams`, `eyeParams`, `hairParams`, `browParams`, `post.uniforms`).

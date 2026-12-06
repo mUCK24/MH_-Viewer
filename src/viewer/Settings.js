@@ -101,6 +101,7 @@ export function captureSettings( viewer ) {
 			preset: studio.presetKey,
 			rotation: studio.rotation,
 			lightScale: studio.lightScale,
+			lights: studio.getLightEdits(), // per light of the preset: direction, intensity, temperature
 			environment: viewer.scene.environmentIntensity,
 			exposure: viewer.renderer.toneMappingExposure,
 			toneMapping: viewer.toneMappingKey,
@@ -159,6 +160,7 @@ export async function applySettings( viewer, s, { animations = [], faceAnimation
 		if ( L.preset && L.preset !== studio.presetKey ) await viewer.setLightPreset( L.preset );
 		if ( L.rotation !== undefined ) studio.setRotation( L.rotation );
 		if ( L.lightScale !== undefined ) studio.setLightScale( L.lightScale );
+		if ( L.lights ) studio.setLightEdits( L.lights );
 		if ( L.environment !== undefined ) viewer.scene.environmentIntensity = L.environment;
 		if ( L.exposure !== undefined ) viewer.renderer.toneMappingExposure = L.exposure;
 		if ( L.toneMapping ) viewer.setToneMapping( L.toneMapping );
@@ -205,7 +207,8 @@ export async function applySettings( viewer, s, { animations = [], faceAnimation
 
 	}
 
-	const A = s.animation;
+	// static test models (scripts/strip-glb.mjs --static) keep their bind pose: no clips, no face idle
+	const A = ch.staticPose ? null : s.animation;
 	if ( A ) {
 
 		if ( A.speed !== undefined ) ch.setSpeed( A.speed );

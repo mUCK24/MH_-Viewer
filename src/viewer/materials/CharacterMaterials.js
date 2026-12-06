@@ -31,7 +31,7 @@ function textureChannelMean( tex, channel ) {
  * (the unused UV space around the islands is near black there, and any value in the roughness map).
  * Falls back to the plain channel mean without an albedo map; null if the images can't be read.
  */
-function skinRoughnessMean( roughTex, albedoTex ) {
+export function skinRoughnessMean( roughTex, albedoTex ) {
 
 	if ( ! albedoTex ) return textureChannelMean( roughTex, 1 );
 	try {
@@ -71,7 +71,7 @@ function skinRoughnessMean( roughTex, albedoTex ) {
  * skin, i.e. skipping the black unused UV space around the islands. Null if the image can't be read
  * (e.g. GPU-compressed textures).
  */
-function skinAlbedoMean( tex ) {
+export function skinAlbedoMean( tex ) {
 
 	try {
 

@@ -629,11 +629,15 @@ export class HairStrands {
 
 	}
 
-	/** Grooms of this layer's kind usable on the current model (matching target, or no target). */
+	/**
+	 * Grooms of this layer's kind usable on the current model (matching target, or no target).
+	 * A "<target> Head" model (a head-only cut, scripts/strip-glb.mjs) wears its target's grooms.
+	 */
 	available() {
 
 		const model = norm( this.modelName );
-		return this.catalog.filter( ( e ) => e.header && kindOf( e.name ) === this.kind && ( ! e.header.target || norm( e.header.target ) === model ) );
+		const fits = ( target ) => norm( target ) === model || norm( target ) + 'head' === model;
+		return this.catalog.filter( ( e ) => e.header && kindOf( e.name ) === this.kind && ( ! e.header.target || fits( e.header.target ) ) );
 
 	}
 

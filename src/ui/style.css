@@ -117,3 +117,6 @@ button:disabled { opacity: .4; cursor: default; }
 	.toolbar { left: 12px; right: 12px; transform: none; }
 	.top-left .stats { display: none; }
 }
+.map-pick { display: flex; gap: 6px; min-width: 0; }
+.map-pick select { flex: 1; min-width: 0; }
+.map-pick button { padding: 5px 9px; background: rgba(255,255,255,.06); font-size: 12px; white-space: nowrap; }

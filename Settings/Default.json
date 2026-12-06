@@ -1,35 +1,35 @@
 {
 	"version": 2,
-	"quality": "high",
+	"quality": "ultra",
 	"lighting": {
-		"preset": "portrait",
-		"rotation": -33,
-		"lightScale": 1.25,
-		"environment": 0.8,
-		"exposure": 1.01,
-		"toneMapping": "neutral",
-		"shadowSoftness": 0.04,
+		"preset": "studio",
+		"rotation": 180,
+		"lightScale": 1.22,
+		"environment": 1.02,
+		"exposure": 1,
+		"toneMapping": "aces",
+		"shadowSoftness": 0.012,
 		"floorShadow": 0,
-		"backgroundTop": "#4b3b33",
-		"backgroundBottom": "#130e0c"
+		"backgroundTop": "#243b47",
+		"backgroundBottom": "#050c11"
 	},
 	"character": {
 		"expression": "neutral",
 		"jawOpen": 0,
 		"turntableSpeed": -17,
 		"fov": 28,
-		"skinNormalStrength": 1.92
+		"skinNormalStrength": 1.2
 	},
 	"skin": {
 		"normalBlur": [
-			0.84,
-			0.445,
-			0.252
+			0.5,
+			0.26,
+			0.15
 		],
 		"wrap": [
-			0.105,
-			0.04,
-			0.02
+			0,
+			0,
+			0
 		],
 		"scatterTint": [
 			1,
@@ -38,26 +38,35 @@
 		],
 		"lobe0": 0.75,
 		"lobe1": 1.3,
-		"lobeMix": 1,
-		"specular": 0.72,
-		"backScatter": 0.35,
+		"lobeMix": 0.37,
+		"specular": 1.16,
+		"backScatter": 0.22,
 		"backScatterColor": [
 			1,
 			0.22,
 			0.12
 		],
 		"enabled": 1,
-		"roughnessMul": 1.25,
+		"roughnessMul": 1,
 		"roughnessBias": 0,
-		"albedoGain": 2,
-		"saturation": 1,
-		"contrast": 1.29
+		"albedoGain": 1,
+		"saturation": 0.95,
+		"contrast": 1,
+		"sssRadius": 0.00172,
+		"sssColor": [
+			1,
+			0.42,
+			0.26
+		],
+		"sssStrength": 0.48,
+		"envSpecular": 0.7,
+		"cavity": 0.6
 	},
 	"eyes": {
-		"irisDepth": 0.16,
+		"irisDepth": 0.34,
 		"pupilScale": 1,
-		"irisBrightness": 1,
-		"scleraBrightness": 1,
+		"irisBrightness": 0.78,
+		"scleraBrightness": 1.6,
 		"limbus": 0.35,
 		"irisConcavity": 0.6,
 		"corneaRoughness": 0.03,
@@ -65,45 +74,45 @@
 		"pupilUVRadius": 0.043,
 		"refraction": 1,
 		"pupilColor": "#050403",
-		"irisColor": "#3d6e8f",
-		"irisTint": 0
+		"irisColor": "#7d501c",
+		"irisTint": 1
 	},
 	"cloth": {
-		"brightness": 1,
-		"saturation": 1,
-		"roughness": 1,
+		"brightness": 0.3,
+		"saturation": 0.16,
+		"roughness": 0.52,
 		"normalStrength": 1.86,
 		"fabricThreshold": 0.5,
-		"sheen": 0.16,
+		"sheen": 0,
 		"sheenRoughness": 0.5,
-		"sheenTint": 0.7,
-		"softness": 0.35,
+		"sheenTint": 0.07,
+		"softness": 0,
 		"fabricSpecular": 0.24,
-		"glossSpecular": 0.52
+		"glossSpecular": 0.46
 	},
 	"teeth": {
 		"brightness": 1.37,
 		"whiteness": 1,
 		"gloss": 0,
 		"mouthShadow": 0.85,
-		"scatter": 0.42,
+		"scatter": 0.06,
 		"tongueBrightness": 0.73,
 		"tongueWetness": 0,
 		"tongueShadow": 0.14
 	},
 	"hair": {
 		"enabled": true,
-		"melanin": 0.8,
+		"melanin": 0.75,
 		"redness": 0,
 		"density": 1,
 		"lod": true,
 		"followMorphs": false,
-		"color": "#2c1d13",
-		"tipColor": "#47301f",
-		"tipBlend": 0.45,
+		"color": "#3b2819",
+		"tipColor": "#553923",
+		"tipBlend": 1,
 		"variation": 0.6,
 		"widthScale": 1,
-		"shine": 0.5
+		"shine": 0
 	},
 	"brows": {
 		"enabled": true,
@@ -149,19 +158,19 @@
 	},
 	"cards": {
 		"hair": {
-			"melanin": 1,
+			"melanin": 0.79,
 			"redness": 0,
 			"clipLayer": true,
 			"blendLayer": true,
 			"colorSource": 1,
-			"tint": "#ffffff",
-			"brightness": 1,
-			"shine": 0.12,
+			"tint": "#938e80",
+			"brightness": 0.66,
+			"shine": 0.32,
 			"specular": 0.08,
-			"jitter": 0.4,
-			"volume": 0.6,
-			"clip": 0.15,
-			"coverage": 1
+			"jitter": 0.26,
+			"volume": 0,
+			"clip": 0.02,
+			"coverage": 0.25
 		},
 		"facial": null
 	},
@@ -169,6 +178,7 @@
 		"settings": {
 			"ao": "ssgi",
 			"contactShadows": true,
+			"skinScatter": true,
 			"bloom": true,
 			"dof": false,
 			"sharpen": true,
@@ -177,26 +187,29 @@
 		},
 		"uniforms": {
 			"bloomStrength": 0.06,
-			"vignette": 0.28,
-			"grain": 0.024,
+			"vignette": 0.8,
+			"grain": 0.06,
 			"focalLength": 0.31,
 			"bokehScale": 3,
 			"sharpness": 0.25,
-			"saturation": 1,
-			"hue": 0,
-			"contrast": 1
+			"saturation": 1.16,
+			"hue": 0.05235987755982988,
+			"contrast": 1.03
 		}
 	},
 	"animation": {
-		"clip": null,
+		"clip": "MetaHuman Idle",
 		"speed": 1,
 		"crossfade": 0.4,
 		"loop": true,
 		"paused": false,
 		"faceIdle": true,
 		"face": {
-			"clip": null
+			"clip": "MetaHuman Idle",
+			"speed": 1,
+			"loop": true,
+			"paused": false
 		}
 	},
-	"savedAt": "2026-11-20T18:45:10.446Z"
+	"savedAt": "2026-12-06T17:38:58.386Z"
 }

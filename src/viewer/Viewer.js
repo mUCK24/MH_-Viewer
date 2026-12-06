@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { texture, normalMap as normalMapNode, normalView, vec4 } from 'three/tsl';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { LightGizmo } from './LightGizmo.js';
 import { Studio } from './Studio.js';
 import { PostFX } from './PostFX.js';
 import { Character } from './Character.js';
@@ -85,7 +86,9 @@ export class Viewer {
 
 		this.studio = new Studio( renderer, scene );
 		this.post = new PostFX( renderer, scene, camera );
-		this.studio.onChange = () => this.post.setKeyLight( this.studio.keyLight );
+		// contact shadows trace from the key light towards its target: not for point lights
+		this.studio.onChange = () => this.post.setKeyLight( this.studio.keyLight?.isPointLight ? null : this.studio.keyLight );
+		this.lightGizmo = new LightGizmo( this );
 		this.toneMappingKey = 'neutral';
 		await this.setLightPreset( DEFAULTS.lightPreset );
 		this.studio.setRotation( DEFAULTS.lightRotation );
@@ -159,6 +162,8 @@ export class Viewer {
 
 		const box = ch.getBounds();
 		this.bounds = box;
+		// the whole figure's height, skeleton included: a head-only test cut keeps a normal face shot
+		this.figureHeight = ch.getFigureHeight();
 		this.focusPoint = ch.getHeadPosition( box );
 		this._rootInverseAtLoad = ch.root.matrixWorld.clone().invert(); // follows turntable rotation
 		this.studio.fit( box );
@@ -171,8 +176,9 @@ export class Viewer {
 		this.controls.minDistance = maxDim * 0.12;
 		this.controls.maxDistance = maxDim * 6;
 
-		// idle body animation (bounds/framing above are taken from the bind pose)
-		if ( this.idleAnimation ) {
+		// idle body animation (bounds/framing above are taken from the bind pose); none for static
+		// test models (scripts/strip-glb.mjs --static)
+		if ( this.idleAnimation && ! ch.staticPose ) {
 
 			try {
 
@@ -224,7 +230,7 @@ export class Viewer {
 		if ( shot === 'face' ) {
 
 			target = head.clone();
-			height = size.y * 0.15;
+			height = ( this.figureHeight ?? size.y ) * 0.15;
 			azimuth = 18; elevation = 2;
 
 		} else if ( shot === 'upper' ) {
@@ -378,6 +384,7 @@ export class Viewer {
 		this.hair.update( this.camera, this.renderer );
 		this.hairCards.update();
 		this.post.render( t );
+		this.lightGizmo.render();
 		this.emit( 'frame', dt );
 
 	}

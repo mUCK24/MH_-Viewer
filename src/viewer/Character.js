@@ -5,6 +5,7 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { upgradeCharacter } from './materials/CharacterMaterials.js';
 import { DEFAULTS } from './defaults.js';
+import { HeadMaps } from './HeadMaps.js';
 import { retargetClip } from './Retarget.js';
 import { prepareMultiInfluence, installMultiInfluenceSkinning } from './skinning/MultiInfluenceSkinning.js';
 
@@ -66,6 +67,11 @@ export class Character {
 		const root = gltf.scene;
 		root.name = 'Character';
 		root.updateMatrixWorld( true );
+
+		// test models cut with `scripts/strip-glb.mjs --static`: no idle / body / face animation and
+		// no procedural face or body motion (the viewer and the settings skip them)
+		this.staticPose = root.userData.staticPose === true;
+		this.alive = ! this.staticPose;
 
 		// every bone influence the export carries, not just the first four
 		this.maxInfluences = 0;
@@ -225,11 +231,12 @@ export class Character {
 	/**
 	 * Lighting, AO, contact shadows and DoF are tuned in meters. Unreal / Maya exports are
 	 * often in centimeters, so detect that from the height and convert; anything else odd
-	 * gets fitted to a human height.
+	 * gets fitted to a human height. The skeleton counts too, so a head-only cut (whose skeleton
+	 * still spans the whole body, scripts/strip-glb.mjs) keeps the full character's scale.
 	 */
 	normalizeUnits() {
 
-		const height = this.getBounds().getSize( new THREE.Vector3() ).y;
+		const height = this.getFigureHeight();
 		let s = 1;
 		if ( height > 50 && height < 400 ) s = 0.01; // centimeters
 		else if ( height > 400 && height < 4000 ) s = 0.001; // millimeters
@@ -318,6 +325,16 @@ export class Character {
 	}
 
 	/** Bounding box of the visible skinned geometry in its bind pose. */
+	/** Height of the meshes and the skeleton together (a head-only cut keeps its full skeleton). */
+	getFigureHeight() {
+
+		const box = this.getBounds();
+		const p = new THREE.Vector3();
+		this.root.traverse( ( o ) => o.isBone && box.expandByPoint( o.getWorldPosition( p ) ) );
+		return box.getSize( p ).y;
+
+	}
+
 	getBounds() {
 
 		const box = new THREE.Box3();
@@ -381,6 +398,14 @@ export class Character {
 
 		this.expressionName = name;
 		this.expressionTarget = { ...EXPRESSIONS[ name ] };
+
+	}
+
+	/** Runtime swapping of the head skin maps (created on first use, see HeadMaps.js). */
+	get headMaps() {
+
+		if ( this._headMaps?.root !== this.root ) this._headMaps = new HeadMaps( this );
+		return this._headMaps;
 
 	}
 
@@ -636,6 +661,8 @@ export class Character {
 	dispose() {
 
 		if ( ! this.root ) return;
+		this._headMaps?.dispose();
+		this._headMaps = null;
 		this.root.removeFromParent();
 		this.root.traverse( ( o ) => {
 

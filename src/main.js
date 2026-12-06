@@ -128,11 +128,14 @@ async function storedSettings( key ) {
 
 }
 
+let savedAnimation = null; // the config's animation section, kept by Save on static test models
+
 async function applyCharacterSettings( key ) {
 
 	currentKey = key;
 	startupSettings ??= captureSettings( viewer );
 	const saved = await storedSettings( CONFIG );
+	savedAnimation = ( saved?.data ?? startupSettings ).animation;
 	try {
 
 		await applySettings( viewer, saved?.data ?? startupSettings, { animations, faceAnimations } );
@@ -153,6 +156,8 @@ function sharedSnapshot() {
 
 	const data = { ...captureSettings( viewer ), savedAt: new Date().toISOString() };
 	for ( const k of [ 'hair', 'brows', 'beard', 'mustache' ] ) if ( data[ k ] ) delete data[ k ].groom;
+	// a static test model plays nothing: saving with it loaded keeps the stored animation settings
+	if ( viewer.character.staticPose && savedAnimation ) data.animation = savedAnimation;
 	return data;
 
 }
@@ -408,7 +413,7 @@ viewer.on( 'frame', ( dt ) => {
 	panel.onTab = syncPanelButtons;
 
 	const wanted = new URLSearchParams( location.search ).get( 'model' );
-	const first = models.find( ( m ) => m.name === wanted ) || models[ 0 ];
+	const first = models.find( ( m ) => m.name === wanted ) || models.find( ( m ) => m.name === DEFAULTS.model ) || models[ 0 ];
 	if ( first ) await loadUrl( first.url, first.name );
 	else {
 

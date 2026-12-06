@@ -93,12 +93,40 @@ src/viewer/defaults.js      startup state
 src/viewer/Settings.js      per-character settings snapshot (capture / apply)
 src/viewer/materials/       CharacterMaterials (role classification + upgrades), SkinMaterial, EyeMaterial
 src/viewer/hair/HairStrands.js  strand groom runtime (hair + eyebrows layers)
-scripts/                    offline groom tools (Node + Python), see GROOM_PIPELINE.md
+scripts/                    offline groom tools (Node + Python), see GROOM_PIPELINE.md;
+                            strip-glb.mjs cuts a .glb to some meshes (test models, below)
 Models/ Animations/ Hair/   assets, auto-discovered
 FaceAnimations/             blendshape-curve face animations (JSON from scripts/ue_export_face_anim.py)
 Settings/                   Default.json: the one shared config for all characters, written by the panel's Save
 claude/                     this hand-over
 ```
+
+## Test models
+
+`Models/Pia_Head.glb` (the startup character, `DEFAULTS.model`) is Pia's head (skin, eyes, teeth, lashes) and her hair-card meshes only, for
+quick shading tests. It loads in a few seconds and stays in its bind pose: the file carries
+`staticPose` (scene extras), so the viewer plays no idle, body or face clip and no procedural face
+or body motion, and Save keeps the stored animation settings while it is loaded. It wears Pia's
+strand grooms (a `<name> Head` model matches grooms whose target is `<name>`). Rebuild or make
+others with:
+
+```
+node scripts/strip-glb.mjs O:/Projects/MH2Web/viewer/public/Pia/Pia.glb Models/Pia_Head.glb --keep BaseHead,Blend,Clip --static --image T_Head_C=Models/Textures/Pia_T_Head_C.jpg --image T_Head_N1=Models/Textures/Pia_T_Head_N.png
+```
+
+Its base colour is `Models/Textures/Pia_T_Head_C.jpg` (2000², a clean MetaHuman-layout skin map) and
+its normal map `Models/Textures/Pia_T_Head_N.png` (an Unreal 8K `T_Head_N`, downscaled to 4096² with
+the green channel inverted: Unreal normal maps are DirectX-style, glTF expects OpenGL-style), not
+Pia's original baked ones; `--image <glTF image name>=<png|jpg>` swaps any embedded image.
+
+The skeleton stays whole, so unit detection and the Face shot use the full figure's height.
+
+**Swapping head maps without re-exporting:** Look > Head maps replaces the head skin's base colour,
+normal or roughness map at runtime, either from an image in `Models/Textures/` (listed
+automatically) or a file from disk (png, jpg, webp; capped at 4096²), and `Original` puts the
+model's own map back. A loaded normal map is checked for its green convention and flipped when it
+looks DirectX (Unreal); `Flip normal green` overrides that. Swaps are not saved with the config and
+are lost when another character loads; bake a set you like into a test model with `--image`.
 
 ## Working conventions used so far
 

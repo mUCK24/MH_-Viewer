@@ -13,6 +13,12 @@
   Without the nodeFrame update everything measures ~0.4 ms and looks free.
 * **WGSL `smoothstep(low, high, x)` needs low < high.** A reversed call (`smoothstep(1.04, 0.94, x)`)
   silently returns 0 on Dawn. Write `smoothstep(lo, hi, x).oneMinus()` instead.
+* **TSL `a.mix( b, t )` is not `mix( a, b, t )`**: the method form treats `a` as the *factor*
+  (`mix( b, t, a )`). Use the function form. (`x.smoothstep( lo, hi )` is fine.)
+* **Hot reload can leave two copies of a module** (`SkinMaterial.js` and `SkinMaterial.js?t=…`),
+  so `window.skinParams` no longer drives the materials and every tweak "does nothing". After
+  editing a material module, restart the dev server (or check
+  `performance.getEntriesByType( 'resource' )` for duplicate URLs) before judging a change.
 * **Max 8 vertex buffers** per pipeline in WebGPU. Skinned eyes already use 6; extra per-vertex
   data must be interleaved (`InterleavedBufferAttribute`).
 * **Shadow pass**: three's shadow override material copies `positionNode` and colour alpha, but not
@@ -37,6 +43,13 @@
 * Some Unreal face clips (the MetaHuman idle) store a control pair as **mirrored signed curves**
   (mouthLeft −0.87 while mouthRight is +0.87, eyeBlink −0.33 = eyeWiden 0.33). The viewer clamps
   curve values to 0–1 like RigLogic, or the negative weight pushes the morph the wrong way.
+
+* **Drawing extra things after the post pipeline**: `renderer.render( overlayScene, camera )` with
+  `autoClear = false` still wipes the frame while tone mapping or an sRGB output colour space is on,
+  because three then renders into its own framebuffer target and copies that over the canvas. Set
+  `toneMapping = NoToneMapping` and `outputColorSpace = ColorManagement.workingColorSpace` for the
+  call (and give the overlay sRGB colours yourself), as `LightGizmo.render()` does. Works because
+  the renderer has no MSAA (`antialias: false`).
 
 ## Performance (Pia, 1920×1440, quality High, median GPU frame)
 

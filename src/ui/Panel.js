@@ -6,6 +6,11 @@ import { hairParams, browParams, beardParams, mustacheParams } from '../viewer/h
 import { eyeParams } from '../viewer/materials/EyeMaterial.js';
 import { clothParams } from '../viewer/materials/ClothMaterial.js';
 import { teethParams } from '../viewer/materials/TeethMaterial.js';
+import { HEAD_MAPS } from '../viewer/HeadMaps.js';
+
+// images in Models/Textures, offered as head maps (Look > Head maps)
+const libraryMaps = Object.fromEntries( Object.entries( import.meta.glob( '../../Models/Textures/*.{png,jpg,jpeg,webp,avif}', { query: '?url', import: 'default', eager: true } ) )
+	.map( ( [ path, url ] ) => [ url, path.split( '/' ).pop() ] ) );
 
 const h = ( tag, attrs = {}, ...children ) => {
 
@@ -316,6 +321,144 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 
 	};
 
+	// ---- Lights: per-light direction (3D gizmo), intensity, temperature (LightGizmo.js) ---
+	const gizmo = viewer.lightGizmo;
+	gizmo.onSelect = () => tab === 'look' && render();
+	gizmo.onDragEnd = () => tab === 'look' && render();
+
+	const LIGHT_TYPES = { directional: 'Directional (sun)', point: 'Point (bulb)', spot: 'Spot (cone)' };
+
+	const lightsSection = () => {
+
+		const lights = studio.lights;
+		const light = lights.includes( gizmo.selected ) ? gizmo.selected : lights[ 0 ];
+		const addButton = h( 'button', { title: 'Add a light (a spot aimed at the character)', onclick: () => {
+
+			const added = studio.addLight();
+			gizmo.setEnabled( true );
+			gizmo.select( added );
+
+		} }, '+ Add' );
+		const list = chips( lights.map( ( l, i ) => [ String( i ), l.name ] ), { value: String( lights.indexOf( light ) ), onPick: ( k ) => gizmo.select( lights[ + k ] ) } );
+		list.append( addButton );
+		if ( ! light ) return section( 'Lights', list );
+
+		const u = light.userData;
+		const r = studio.radius;
+		let colorInput = null;
+		const showColor = () => colorInput && ( colorInput.value = '#' + studio.lightColor( light ).getHexString() );
+		const set = ( key ) => ( v ) => {
+
+			studio.setLightValue( light, key, v );
+			showColor();
+
+		};
+
+		const colour = colorRow( 'Colour', studio.lightColor( light ), set( 'color' ) );
+		colorInput = colour.querySelector( 'input' );
+
+		return section( 'Lights',
+			toggle( '3D gizmo', { value: gizmo.enabled, onChange: ( v ) => {
+
+				gizmo.setEnabled( v );
+				if ( v && ! gizmo.selected ) gizmo.select( light );
+
+			} } ),
+			list,
+			select( 'Type', { options: LIGHT_TYPES, value: u.type, onChange: ( t ) => gizmo.select( studio.setLightType( light, t ) ) } ),
+			toggle( 'On', { value: u.enabled, onChange: set( 'enabled' ) } ),
+			toggle( 'Cast shadow', { value: light.castShadow, onChange: ( v ) => studio.setLightShadow( light, v ) } ),
+			slider( 'Intensity', { min: 0, max: 20, step: 0.05, value: u.baseIntensity, onInput: set( 'baseIntensity' ) } ),
+			u.type !== 'directional' ? slider( 'Distance', { min: r * 0.6, max: r * 12, step: 0.01, value: u.reach * r, format: ( v ) => v.toFixed( 2 ) + ' m',
+				onInput: ( v ) => studio.setLightDistance( light, v ) } ) : null,
+			u.type === 'spot' ? slider( 'Cone', { min: 2, max: 80, step: 1, value: u.cone, format: ( v ) => Math.round( v ) + '°', onInput: set( 'cone' ) } ) : null,
+			u.type === 'spot' ? slider( 'Cone edge', { min: 0, max: 1, value: u.penumbra, onInput: set( 'penumbra' ) } ) : null,
+			slider( 'Temperature', { min: 1500, max: 12000, step: 50, value: studio.getLightTemperature( light ), format: ( v ) => Math.round( v ) + 'K', onInput: set( 'kelvin' ) } ),
+			slider( 'Tint', { min: - 1, max: 1, value: u.tint, format: ( v ) => Math.abs( v ) < 0.005 ? '0' : ( v < 0 ? 'green ' : 'magenta ' ) + Math.abs( v ).toFixed( 2 ), onInput: set( 'tint' ) } ),
+			colour,
+			slider( 'Azimuth', { min: - 180, max: 180, step: 1, value: u.dir[ 0 ], format: ( v ) => Math.round( v ) + '°',
+				onInput: ( v ) => studio.setLightDirection( light, v, light.userData.dir[ 1 ] ) } ),
+			slider( 'Elevation', { min: - 89, max: 89, step: 1, value: u.dir[ 1 ], format: ( v ) => Math.round( v ) + '°',
+				onInput: ( v ) => studio.setLightDirection( light, light.userData.dir[ 0 ], v ) } ),
+			h( 'div', { class: 'chips' },
+				h( 'button', { onclick: () => gizmo.select( studio.resetLight( light ) ) }, 'Reset light' ),
+				h( 'button', { onclick: () => {
+
+					studio.resetAllLights();
+					gizmo.select( studio.lights[ 0 ] ?? null );
+
+				} }, 'Reset all' ),
+				u.added ? h( 'button', { onclick: () => {
+
+					studio.removeLight( light );
+					gizmo.select( null );
+
+				} }, 'Remove' ) : null ),
+			h( 'p', { class: 'hint' }, 'Turn on the gizmo, click a light ball in the view and drag its arrows. Directional lights only have a direction (azimuth 0° = front); point and spot lights also get closer and brighter as you move them in. Temperature and Colour set the light colour (a picked colour wins until you move Temperature); Tint shifts it to green or magenta. Reflections in the eyes and skin come from the preset’s environment and do not move.' )
+		);
+
+	};
+
+	// ---- Head maps: swap the head skin's textures at runtime (HeadMaps.js) -----------
+	let headMapStatus = null;
+
+	const headMapsSection = () => {
+
+		const hm = ch.headMaps;
+		if ( ! hm.available ) return null;
+
+		const pick = async ( kind, source ) => {
+
+			headMapStatus = { text: 'Loading ' + ( source.name ?? libraryMaps[ source ] ) + '…' };
+			render();
+			try {
+
+				await hm.load( kind, source );
+				headMapStatus = null;
+
+			} catch ( e ) {
+
+				headMapStatus = { text: 'Could not load the image: ' + e.message, error: true };
+
+			}
+
+			render();
+
+		};
+
+		const rows = Object.entries( HEAD_MAPS ).map( ( [ kind, { label } ] ) => {
+
+			const input = h( 'input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => input.files[ 0 ] && pick( kind, input.files[ 0 ] ) } );
+			const options = { original: 'Original', ...libraryMaps };
+			if ( hm.source[ kind ] === 'file' ) options.file = hm.name( kind );
+			const id = 'f' + ( uid ++ );
+			const sel = h( 'select', { id, title: hm.name( kind ), onchange: () => {
+
+				if ( sel.value === 'original' ) {
+
+					hm.reset( kind );
+					render();
+
+				} else if ( sel.value !== 'file' ) pick( kind, sel.value );
+
+			} }, Object.entries( options ).map( ( [ k, v ] ) => h( 'option', { value: k }, v ) ) );
+			sel.value = hm.source[ kind ] ?? 'original';
+			return h( 'div', { class: 'row' }, h( 'label', { for: id }, label ),
+				h( 'div', { class: 'map-pick' }, sel, h( 'button', { title: 'Load an image file', onclick: () => input.click() }, 'Load…' ), input ) );
+
+		} );
+
+		const convention = hm.normalConvention ? 'Loaded normal map looks ' + ( hm.normalConvention === 'directx' ? 'DirectX (Unreal): green flipped.' : 'OpenGL (glTF).' ) : null;
+
+		return section( 'Head maps',
+			...rows,
+			toggle( 'Flip normal green', { value: hm.flipGreen, onChange: ( v ) => hm.setFlipGreen( v ) } ),
+			headMapStatus ? h( 'p', { class: headMapStatus.error ? 'hint error' : 'hint' }, headMapStatus.text ) : null,
+			h( 'p', { class: 'hint' }, convention ?? 'Pick from Models/Textures or load an image (png, jpg, webp). Normal maps from Unreal are DirectX; their green is flipped automatically.' )
+		);
+
+	};
+
 	// ---- Hair / eyebrows (strand grooms from /Hair) --------------------------------
 	const hair = viewer.hair;
 	const groomInfo = new Map(); // layer -> live stats line
@@ -522,6 +665,8 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				colorRow( 'Background', studio.bgTop.value, ( v ) => studio.setBackgroundColor( v ) )
 			),
 
+			lightsSection(),
+
 			section( 'Character',
 				ch.morphIndex.size ? h( 'div', { class: 'row' }, h( 'label', {}, 'Expression' ),
 					chips( Object.keys( EXPRESSIONS ).map( ( k ) => [ k, k[ 0 ].toUpperCase() + k.slice( 1 ) ] ), { value: ch.expressionName ?? 'neutral', onPick: ( k ) => ch.setExpression( k ) } ) ) : null,
@@ -543,8 +688,14 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				slider( 'Softness', { min: 0, max: 1, value: skinParams.normalBlur.value.x, onInput: ( v ) => skinParams.normalBlur.value.set( v, v * 0.53, v * 0.3 ) } ),
 				slider( 'Back scatter', { min: 0, max: 1.5, value: skinParams.backScatter.value, onInput: ( v ) => skinParams.backScatter.value = v } ),
 				slider( 'Specular', { min: 0, max: 2, value: skinParams.specular.value, onInput: ( v ) => skinParams.specular.value = v } ),
-				slider( 'Oily lobe', { min: 0, max: 1, value: skinParams.lobeMix.value, onInput: ( v ) => skinParams.lobeMix.value = v } )
+				slider( 'Oily lobe', { min: 0, max: 1, value: skinParams.lobeMix.value, onInput: ( v ) => skinParams.lobeMix.value = v } ),
+				slider( 'Reflections', { min: 0, max: 1.5, value: skinParams.envSpecular.value, onInput: ( v ) => skinParams.envSpecular.value = v } ),
+				slider( 'Cavity', { min: 0, max: 1, value: skinParams.cavity.value, onInput: ( v ) => skinParams.cavity.value = v } ),
+				slider( 'SSS amount', { min: 0, max: 1, value: skinParams.sssStrength.value, onInput: ( v ) => skinParams.sssStrength.value = v } ),
+				slider( 'SSS distance (mm)', { min: 0, max: 2, value: skinParams.sssRadius.value * 1000, onInput: ( v ) => skinParams.sssRadius.value = v / 1000 } )
 			),
+
+			headMapsSection(),
 
 			section( 'Eyes',
 				slider( 'Iris depth', { min: 0, max: 0.4, value: eyeParams.irisDepth.value, onInput: ( v ) => eyeParams.irisDepth.value = v } ),

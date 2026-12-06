@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import {
 	pass, mrt, output, normalView, diffuseColor, velocity, packNormalToRGB, unpackRGBToNormal, sample,
 	screenUV, builtinAOContext, builtinShadowContext, renderOutput, uniform, vec2, vec3, vec4, float,
-	smoothstep, interleavedGradientNoise, screenCoordinate, add, saturation, hue
+	smoothstep, interleavedGradientNoise, screenCoordinate, add, saturation, hue, rtt
 } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
@@ -11,6 +11,7 @@ import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
+import { SkinScatter } from './SkinScatter.js';
 
 /**
  * Frame graph (all HDR until tone mapping):
@@ -19,6 +20,7 @@ import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
  *     ├─ GTAO  ─┐ (applied to indirect light only, like Unreal)
  *     └─ contact shadows (screen-space, key light) ─┐
  *   scene pass ◄────────────────────────────────────┘
+ *     → [skin scattering: Burley disk blur of the skin irradiance, recombine under the albedo]
  *     → [SSGI composite] → + bloom → TRAA → [DoF] → tone map → sharpen → saturation / hue / contrast → vignette + grain
  */
 export class PostFX {
@@ -32,6 +34,7 @@ export class PostFX {
 		this.settings = {
 			ao: 'gtao', // 'off' | 'gtao' | 'ssgi'
 			contactShadows: true,
+			skinScatter: true,
 			bloom: true,
 			dof: false,
 			sharpen: true,
@@ -90,9 +93,13 @@ export class PostFX {
 		// ---- scene pass
 		const scenePass = pass( scene, camera, { samples: 0 } );
 		scenePass.name = 'Scene';
-		scenePass.setMRT( mrt( { output, diffuseColor } ) );
+		// sss: skin diffuse irradiance + view z (SkinMaterial's mrtNode). Everything else writes alpha 1,
+		// so blended hair / cloth fully replaces the skin under it (blending uses the target's own alpha)
+		scenePass.setMRT( mrt( { output, diffuseColor, sss: vec4( 0, 0, 0, 1 ) } ) );
 		scenePass.getTexture( 'diffuseColor' ).type = THREE.UnsignedByteType;
 		this.scenePass = scenePass;
+
+		this.skinScatter = new SkinScatter( scenePass.getTextureNode( 'sss' ), camera );
 
 		this.rebuild();
 
@@ -131,7 +138,20 @@ export class PostFX {
 		scenePass.contextNode = ctx;
 		scenePass.needsUpdate = true;
 
-		const color = scenePass.getTextureNode( 'output' );
+		let color = scenePass.getTextureNode( 'output' );
+
+		if ( s.skinScatter ) {
+
+			// swap the skin's sharp diffuse for the scattered one, under the sharp albedo
+			const irradiance = scenePass.getTextureNode( 'sss' );
+			const albedo = scenePass.getTextureNode( 'diffuseColor' );
+			const scattered = this.skinScatter.node.sample( screenUV ).rgb.sub( irradiance.rgb ).mul( albedo.rgb );
+			const skin = irradiance.a.lessThan( 0 ).select( float( 1 ), float( 0 ) );
+			this.skinLit ??= rtt( vec4( color.rgb.add( scattered.mul( skin ) ).max( 0 ), color.a ) );
+			color = this.skinLit;
+
+		}
+
 		let beauty = color;
 
 		if ( s.ao === 'ssgi' ) {
@@ -212,6 +232,7 @@ export class PostFX {
 	render( time ) {
 
 		this.uniforms.time.value = time % 1000;
+		if ( this.settings.skinScatter ) this.skinScatter.update();
 		this.pipeline.render();
 
 	}
