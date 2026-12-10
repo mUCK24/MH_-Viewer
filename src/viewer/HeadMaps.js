@@ -7,6 +7,9 @@ import { skinAlbedoMean, skinRoughnessMean } from './materials/CharacterMaterial
  * the browser decodes (png / jpg / webp / avif). The skin's normalisations that depend on the
  * textures (albedo mean for the contrast pivot, roughness average) are recomputed on every swap.
  *
+ * A roughness map whose file name contains "SRM" (MetaHuman's packed T_Head_SRMF: R = specular,
+ * G = roughness, B = metalness) also drives the skin specular from its red channel.
+ *
  * Unreal normal maps are DirectX (green = -Y); glTF wants OpenGL. A loaded normal map is checked
  * (see normalMapConvention) and its green flipped through normalScale.y when it looks DirectX.
  */
@@ -36,10 +39,32 @@ export function headSkinMaterials( root ) {
 
 }
 
+/** An image URL as a Blob; a failure names the URL (a bare "Failed to fetch" says nothing about which). */
+async function fetchImage( url ) {
+
+	let res;
+	try {
+
+		res = await fetch( url );
+
+	} catch ( e ) {
+
+		throw new Error( `${decodeURIComponent( url )}: ${e.message} (is the dev server still running?)` );
+
+	}
+
+	if ( ! res.ok ) throw new Error( `${decodeURIComponent( url )}: HTTP ${res.status}` );
+	// the dev server answers a missing file with the page itself (HTML, status 200)
+	const type = res.headers.get( 'content-type' ) ?? '';
+	if ( /^text\/html/i.test( type ) ) throw new Error( `${decodeURIComponent( url )}: not found` );
+	return res.blob();
+
+}
+
 /** Decodes an image (File / Blob / URL) into a texture set up like a glTF one. */
 export async function loadMapTexture( source, kind, { anisotropy = 8 } = {} ) {
 
-	const blob = typeof source === 'string' ? await ( await fetch( source ) ).blob() : source;
+	const blob = typeof source === 'string' ? await fetchImage( source ) : source;
 	const options = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 	let bitmap = await createImageBitmap( blob, options );
 	if ( Math.max( bitmap.width, bitmap.height ) > MAX_SIZE ) {
@@ -104,6 +129,70 @@ export function normalMapConvention( tex ) {
 
 }
 
+/**
+ * A character file (CharacterPack.js) keeps swapped head maps as Head/<kind>/<file name> (kind: map,
+ * normalMap, roughnessMap), compressed to KTX2 where the export could (ExportCharacter.js), and
+ * their state in its look's `headMaps`: { flipGreen, albedoMean, roughnessMeans }. A KTX2 map can't
+ * be read back on the CPU, so the skin averages its normalisation needs (skinAlbedoMean,
+ * skinRoughnessMean per channel) travel with it, as scripts/ktx2-textures.mjs stores them in a .glb.
+ */
+export const PACK_FOLDER = 'Head';
+
+/**
+ * The swapped maps of a character for its file: { files: [ { path, data } ], settings }, or null.
+ * `compress( kind, file )` (optional, async) returns the map as a .ktx2 File, or null to keep it as it is.
+ */
+export async function headMapsForPack( headMaps, { compress = null } = {} ) {
+
+	const kinds = Object.keys( headMaps?.files ?? {} ).filter( ( k ) => headMaps.loaded[ k ] );
+	if ( kinds.length === 0 ) return null;
+
+	// the averages of the maps as they are now (uncompressed, or carried from a file that had them)
+	const m = headMaps.materials[ 0 ];
+	const settings = { flipGreen: headMaps.flipGreen };
+	if ( headMaps.loaded.map && m.map ) settings.albedoMean = skinAlbedoMean( m.map ) ?? undefined;
+	if ( headMaps.loaded.roughnessMap && m.roughnessMap ) {
+
+		const means = [ 0, 1, 2 ].map( ( c ) => skinRoughnessMean( m.roughnessMap, m.map, c ) );
+		if ( means.every( ( v ) => v !== null ) ) settings.roughnessMeans = means;
+
+	}
+
+	const files = [];
+	for ( const kind of kinds ) {
+
+		let file = headMaps.files[ kind ];
+		if ( compress && ! isKtx2( file ) ) file = ( await compress( kind, file ) ) ?? file;
+		files.push( { path: `${PACK_FOLDER}/${kind}/${file.name}`, data: await file.arrayBuffer() } );
+
+	}
+
+	return { files, settings };
+
+}
+
+/** Puts a character file's head maps (readPack files) on its head. Returns the kinds applied. */
+export async function applyPackHeadMaps( character, packFiles, settings ) {
+
+	const found = ( packFiles ?? [] ).filter( ( f ) => f.folder.split( '/' )[ 0 ] === PACK_FOLDER && HEAD_MAPS[ f.folder.split( '/' )[ 1 ] ] );
+	if ( found.length === 0 ) return [];
+	const hm = character.headMaps;
+	if ( ! hm.available ) return [];
+	const stored = { map: { skinAlbedoMean: settings?.albedoMean }, roughnessMap: { skinMeans: settings?.roughnessMeans } };
+	for ( const f of found ) {
+
+		const kind = f.folder.split( '/' )[ 1 ];
+		await hm.load( kind, f.file, { userData: stored[ kind ] } );
+
+	}
+
+	if ( settings?.flipGreen !== undefined ) hm.setFlipGreen( settings.flipGreen );
+	return found.map( ( f ) => f.folder.split( '/' )[ 1 ] );
+
+}
+
+const isKtx2 = ( file ) => /\.ktx2$/i.test( file?.name ?? '' );
+
 /** The head-map state of one character: what is loaded, and the originals to go back to. */
 export class HeadMaps {
 
@@ -113,9 +202,11 @@ export class HeadMaps {
 		this.root = character.root;
 		this.materials = headSkinMaterials( character.root );
 		const m = this.materials[ 0 ];
+		this.originalPackedSpecular = m ? ( m.specPacked.value ? m.specMean.value : null ) : null;
 		this.original = m ? { map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap, metalnessMap: m.metalnessMap, normalScale: ( m.userData.baseNormalScale ?? m.normalScale ).clone() } : null;
 		this.loaded = {}; // kind -> texture loaded here
 		this.source = {}; // kind -> URL it came from, or 'file'
+		this.files = {}; // kind -> the image as a File (named like its source), for Export character file
 		this.flipGreen = false;
 
 	}
@@ -136,13 +227,25 @@ export class HeadMaps {
 
 	}
 
-	/** Loads an image (File or URL) as the head's map of that kind. Returns the texture. */
-	async load( kind, source ) {
+	/**
+	 * Loads an image (File or URL; a .ktx2 File too) as the head's map of that kind. Returns the texture.
+	 * `userData` goes on the texture (a KTX2 map's stored averages, see applyPackHeadMaps).
+	 */
+	async load( kind, source, { userData = null } = {} ) {
 
-		const tex = await loadMapTexture( source, kind, { anisotropy: this.character.renderer?.getMaxAnisotropy?.() ?? 8 } );
+		// kept as a named File: the export packs these bytes, and the name carries the SRM flag
+		const file = typeof source === 'string'
+			? new File( [ await fetchImage( source ) ], decodeURIComponent( source.split( '/' ).pop().split( '?' )[ 0 ] ) )
+			: source instanceof File ? source : new File( [ source ], source.name ?? 'image' );
+		const anisotropy = this.character.renderer?.getMaxAnisotropy?.() ?? 8;
+		const compressed = isKtx2( file );
+		const tex = compressed ? await this.loadKtx2( file, kind, anisotropy ) : await loadMapTexture( file, kind, { anisotropy } );
+		for ( const [ k, v ] of Object.entries( userData ?? {} ) ) if ( v !== undefined ) tex.userData[ k ] = v;
 		this.set( kind, tex );
+		this.files[ kind ] = file;
 		this.source[ kind ] = typeof source === 'string' ? source : 'file';
-		if ( kind === 'normalMap' ) {
+		// a compressed map can't be read back: its file says how its green goes (applyPackHeadMaps)
+		if ( kind === 'normalMap' && ! compressed ) {
 
 			this.normalConvention = normalMapConvention( tex );
 			this.setFlipGreen( this.normalConvention === 'directx' );
@@ -153,11 +256,35 @@ export class HeadMaps {
 
 	}
 
+	/** A .ktx2 File as a texture set up like a glTF one (the character's KTX2Loader, block-compressed on the GPU). */
+	async loadKtx2( file, kind, anisotropy ) {
+
+		const url = URL.createObjectURL( file );
+		try {
+
+			const tex = await this.character.ktx2.loadAsync( url );
+			tex.flipY = false;
+			tex.colorSpace = HEAD_MAPS[ kind ].colorSpace;
+			tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+			tex.anisotropy = anisotropy;
+			tex.name = file.name;
+			tex.needsUpdate = true;
+			return tex;
+
+		} finally {
+
+			URL.revokeObjectURL( url );
+
+		}
+
+	}
+
 	/** Back to the map the model came with. */
 	reset( kind ) {
 
 		this.set( kind, null );
 		delete this.source[ kind ];
+		delete this.files[ kind ];
 		if ( kind === 'normalMap' ) {
 
 			this.normalConvention = null;
@@ -172,6 +299,8 @@ export class HeadMaps {
 		this.loaded[ kind ]?.dispose();
 		this.loaded[ kind ] = tex;
 		const next = tex ?? this.original[ kind ];
+		// a packed MetaHuman SRM(F) roughness map (by file name) carries the specular in red
+		if ( kind === 'roughnessMap' ) this.packedSpecular = tex ? /srm/i.test( tex.name ) : this.originalPackedSpecular !== null;
 
 		for ( const m of this.materials ) {
 
@@ -205,6 +334,8 @@ export class HeadMaps {
 			if ( mean ) m.setAlbedoMean( mean[ 0 ] * m.color.r, mean[ 1 ] * m.color.g, mean[ 2 ] * m.color.b );
 			const rough = m.roughnessMap ? skinRoughnessMean( m.roughnessMap, m.map ) : null;
 			m.setTextureRoughness( ( rough ?? 1 ) * m.roughness );
+			const packed = this.packedSpecular ?? this.originalPackedSpecular !== null;
+			m.setPackedSpecular( packed && m.roughnessMap ? skinRoughnessMean( m.roughnessMap, m.map, 0 ) : null );
 
 		}
 
@@ -228,6 +359,7 @@ export class HeadMaps {
 		}
 
 		this.loaded = {};
+		this.files = {};
 
 	}
 

@@ -23,6 +23,10 @@
 
 		<div class="hud top-right">
 			<span class="fps" id="fps"></span>
+			<div class="mode-switch" role="group" aria-label="Mode" title="Viewer and Testing each keep their own settings (Settings/Default.json, Settings/Testing.json)">
+				<button data-viewer-mode="viewer">Viewer</button>
+				<button data-viewer-mode="testing">Testing</button>
+			</div>
 			<button class="icon" id="btn-anim" title="Animation (A)" aria-label="Animation">
 				<svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M12 7v7l-3 6M12 14l3 6M7 10l5-1.5 5 1.5"/></svg>
 			</button>
@@ -40,6 +44,7 @@
 			<div class="sep"></div>
 			<div class="group" role="group" aria-label="Render mode">
 				<button data-mode="lit" class="active" title="Final render">Lit</button>
+				<button data-mode="standard" title="three.js standard materials and the file's hair cards, for comparison">three.js</button>
 				<button data-mode="clay" title="Clay / form">Clay</button>
 				<button data-mode="albedo" title="Base colour">Albedo</button>
 				<button data-mode="normals" title="Normals">Normals</button>

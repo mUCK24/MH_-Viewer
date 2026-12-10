@@ -7,7 +7,10 @@ import { skinParams } from './viewer/materials/SkinMaterial.js';
 import { eyeParams } from './viewer/materials/EyeMaterial.js';
 import { DEFAULTS } from './viewer/defaults.js';
 import { captureSettings, applySettings } from './viewer/Settings.js';
+import { exportCharacterFile } from './viewer/ExportCharacter.js';
 import characterLibrary from 'virtual:character-library';
+import { MODE, TESTING, switchMode } from './mode.js';
+import { Recorder } from './viewer/Recorder.js';
 
 const $ = ( id ) => document.getElementById( id );
 
@@ -38,16 +41,57 @@ const foundHair = import.meta.glob( '../Hair/*.hair', { query: '?url', import: '
 const grooms = Object.entries( foundHair ).map( ( [ path, url ] ) => ( { url, fileName: path.split( '/' ).pop(), name: path.split( '/' ).pop().replace( /\.hair$/i, '' ).replace( /[_-]+/g, ' ' ) } ) )
 	.sort( ( a, b ) => a.name.localeCompare( b.name ) );
 
-// One shared config for every character: Settings/Default.json (written by the dev server, committed
-// with the repo), or this browser's storage when the page is a static build. Older per-character
-// files (Settings/<model>.json) are no longer read.
-const CONFIG = 'Default';
-const settingsFiles = Object.fromEntries( Object.entries( import.meta.glob( '../Settings/Default.json', { eager: true, import: 'default' } ) )
+// One shared config for every character, per mode (mode.js): Settings/Default.json for the viewer,
+// Settings/Testing.json for testing (written by the dev server, committed with the repo), or this
+// browser's storage when the page is a static build. Older per-character files are no longer read.
+const CONFIG = TESTING ? 'Testing' : 'Default';
+const settingsFiles = Object.fromEntries( Object.entries( import.meta.glob( '../Settings/{Default,Testing}.json', { eager: true, import: 'default' } ) )
 	.map( ( [ path, data ] ) => [ path.split( '/' ).pop().replace( /\.json$/i, '' ), data ] ) );
 
 const viewer = new Viewer( $( 'viewport' ) );
 viewer.idleAnimation = animations.find( ( a ) => a.name.toLowerCase() === DEFAULTS.idleAnimation.toLowerCase() ) ?? null;
 if ( import.meta.env.DEV ) Object.assign( window, { viewer, skinParams, eyeParams } );
+
+// Demo footage (Recorder.js): shots are JSON files in Video/Shots/, recorded from the console with
+// recorder.recordShot( '<file name>' ) or recorder.record( { ...shot } ); recorder.key() prints the
+// current camera as a keyframe.
+const shots = Object.fromEntries( Object.entries( import.meta.glob( '../Video/Shots/*.json', { eager: true, import: 'default' } ) )
+	.map( ( [ path, data ] ) => [ path.split( '/' ).pop().replace( /\.json$/i, '' ), data ] ) );
+const recorder = new Recorder( viewer, {
+	loadModel: async ( name ) => {
+
+		const norm = ( s ) => String( s ).toLowerCase().replace( /\.(glb|gltf)$/, '' ).replace( /[\s_-]+/g, ' ' ).trim();
+		const m = models.find( ( x ) => norm( x.name ) === norm( name ) || norm( x.file ) === norm( name ) );
+		if ( ! m ) throw new Error( `No character "${name}"` );
+		if ( viewer.currentUrl !== m.url ) await loadUrl( m.url, m.name );
+
+	},
+	// a body clip by name (its face animation plays in sync), null = rest pose
+	playAnimation: async ( name ) => {
+
+		const entry = name === null ? null : animations.find( ( a ) => a.name.toLowerCase() === String( name ).toLowerCase() );
+		if ( entry === undefined ) throw new Error( `No animation "${name}"` );
+		if ( ( viewer.character.current?.name ?? null ) !== ( entry?.name ?? null ) ) await viewer.playAnimation( entry, { fade: 0 } );
+
+	},
+	config: CONFIG,
+	// keeps the toolbar's render mode buttons in step
+	setRenderMode: ( mode ) => {
+
+		document.querySelectorAll( '[data-mode]' ).forEach( ( x ) => x.classList.toggle( 'active', x.dataset.mode === mode ) );
+		viewer.setRenderMode( mode );
+
+	}
+} );
+recorder.shots = shots;
+recorder.recordShot = ( name, overrides ) => {
+
+	const shot = shots[ name ];
+	if ( ! shot ) throw new Error( `No shot "${name}" in Video/Shots (have: ${Object.keys( shots ).join( ', ' ) || 'none'})` );
+	return recorder.record( { name, ...shot }, overrides );
+
+};
+window.recorder = recorder;
 const loader = $( 'loader' );
 const loaderText = $( 'loader-text' );
 const loaderBar = $( 'loader-bar' );
@@ -134,11 +178,23 @@ async function applyCharacterSettings( key ) {
 
 	currentKey = key;
 	startupSettings ??= captureSettings( viewer );
-	const saved = await storedSettings( CONFIG );
+	let saved = await storedSettings( CONFIG );
+	let inherited = false;
+	if ( ! saved && TESTING ) {
+
+		// testing starts as a copy of the viewer's config, until its own is saved
+		saved = await storedSettings( 'Default' );
+		inherited = !! saved;
+
+	}
+
 	savedAnimation = ( saved?.data ?? startupSettings ).animation;
+	// a character file's own look (CharacterPack.js) goes on top of the shared config
+	const look = viewer.character.pack?.settings;
 	try {
 
 		await applySettings( viewer, saved?.data ?? startupSettings, { animations, faceAnimations } );
+		if ( look ) await applySettings( viewer, look, { animations, faceAnimations } );
 
 	} catch ( e ) {
 
@@ -146,7 +202,9 @@ async function applyCharacterSettings( key ) {
 
 	}
 
-	settingsState.status = saved ? `Loaded from ${saved.source}.` : `No ${CONFIG}.json yet: Save creates it.`;
+	settingsState.status = inherited ? `No ${CONFIG}.json yet: started from the viewer's ${saved.source}; Save creates ${CONFIG}.json.`
+		: saved ? `Loaded from ${saved.source}.` : `No ${CONFIG}.json yet: Save creates it.`;
+	if ( look ) settingsState.status += ' The character file\'s own look is applied on top.';
 	panel?.render();
 
 }
@@ -155,7 +213,7 @@ async function applyCharacterSettings( key ) {
 function sharedSnapshot() {
 
 	const data = { ...captureSettings( viewer ), savedAt: new Date().toISOString() };
-	for ( const k of [ 'hair', 'brows', 'beard', 'mustache' ] ) if ( data[ k ] ) delete data[ k ].groom;
+	for ( const k of [ 'hair', 'brows', 'lashStrands', 'beard', 'mustache' ] ) if ( data[ k ] ) delete data[ k ].groom;
 	// a static test model plays nothing: saving with it loaded keeps the stored animation settings
 	if ( viewer.character.staticPose && savedAnimation ) data.animation = savedAnimation;
 	return data;
@@ -241,16 +299,35 @@ const characterSettings = {
 		await applySettings( viewer, data, { animations, faceAnimations } );
 		settingsState.status = `Imported ${file.name} (not saved yet).`;
 
+	},
+	// one file for this character: its .glb, grooms, eye / teeth maps, swapped face maps (compressed) and current look
+	async exportCharacter() {
+
+		const name = currentName ?? 'character';
+		const notes = [];
+		const data = await exportCharacterFile( viewer, { url: viewer.currentUrl, name, notes } );
+		const a = document.createElement( 'a' );
+		a.href = URL.createObjectURL( new Blob( [ data ], { type: 'model/gltf-binary' } ) );
+		a.download = `${safeKey( name )}.glb`;
+		a.click();
+		setTimeout( () => URL.revokeObjectURL( a.href ), 1000 );
+		const note = notes.length ? ` (${[ ...new Set( notes ) ].join( '; ' )})` : '';
+		return `${a.download}: ${( data.byteLength / 1048576 ).toFixed( 1 )} MB${note}`;
+
 	}
 };
+
+let currentName = null;
 
 async function loadUrl( url, name ) {
 
 	try {
 
 		viewer.currentUrl = url;
-		await viewer.loadModel( url, name );
-		await applyCharacterSettings( safeKey( models.find( ( m ) => m.url === url )?.file ?? name ) );
+		currentName = name;
+		// the settings go on before the character's shaders compile (they can change them)
+		const key = safeKey( models.find( ( m ) => m.url === url )?.file ?? name );
+		await viewer.loadModel( url, name, { prepare: () => applyCharacterSettings( key ) } );
 
 	} catch ( e ) {
 
@@ -266,6 +343,15 @@ async function loadFile( file ) {
 	await loadUrl( url, file.name.replace( /\.(glb|gltf)$/i, '' ) );
 
 }
+
+// ---- mode switch (Viewer | Testing): each mode has its own config, switching reloads
+document.body.classList.toggle( 'testing', TESTING );
+document.querySelectorAll( '[data-viewer-mode]' ).forEach( ( b ) => {
+
+	b.classList.toggle( 'active', b.dataset.viewerMode === MODE );
+	b.addEventListener( 'click', () => switchMode( b.dataset.viewerMode ) );
+
+} );
 
 // ---- toolbar
 document.querySelectorAll( '[data-shot]' ).forEach( ( b ) => b.addEventListener( 'click', () => {
@@ -408,12 +494,14 @@ viewer.on( 'frame', ( dt ) => {
 		onPickModel: ( url ) => loadUrl( url, models.find( ( m ) => m.url === url )?.name ),
 		onFile: loadFile,
 		faceAnimations,
-		characterSettings
+		characterSettings,
+		testing: TESTING
 	} );
 	panel.onTab = syncPanelButtons;
 
 	const wanted = new URLSearchParams( location.search ).get( 'model' );
-	const first = models.find( ( m ) => m.name === wanted ) || models.find( ( m ) => m.name === DEFAULTS.model ) || models[ 0 ];
+	const startup = TESTING ? DEFAULTS.testModel : DEFAULTS.model;
+	const first = models.find( ( m ) => m.name === wanted ) || models.find( ( m ) => m.name === startup ) || models[ 0 ];
 	if ( first ) await loadUrl( first.url, first.name );
 	else {
 

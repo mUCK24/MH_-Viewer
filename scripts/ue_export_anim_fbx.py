@@ -1,5 +1,9 @@
 """
-Exports a body AnimSequence (e.g. a MetaHuman idle) as FBX for the viewer's /Animations folder.
+Exports a body AnimSequence (e.g. a MetaHuman idle) as FBX, the source of the viewer's /Animations
+clips: keep it in Animations/Source and convert it with scripts/fbx2glb.mjs (a .glb a tenth the size
+that loads in milliseconds; FBXLoader took seconds):
+
+  node scripts/fbx2glb.mjs "Animations/Source/MetaHuman Idle.fbx" "Animations/MetaHuman Idle.glb"
 
 The viewer retargets FBX clips by bone name (src/viewer/Retarget.js), so the MetaHuman body skeleton
 names (pelvis, spine_01, ...) line up with the exported characters directly.
@@ -10,7 +14,7 @@ Run headless (the project is only read):
     "-ini:Engine:[/Script/PythonScriptPlugin.PythonScriptPluginSettings]:bRunPipInstallOnStartup=False" ^
     -unattended -nullrhi -nosplash -nop4 -nosound ^
     -AnimAsset=/MetaHumanCharacter/Optional/Animation/TemplateAnimations/Technical_Loops/Idle/mhc_mh001_fmn_b_idle ^
-    -AnimOut=<repo>/Animations/MetaHuman_Idle.fbx [-AnimInspect]
+    -AnimOut=<repo>/Animations/Source/MetaHuman_Idle.fbx [-AnimInspect]
 
 -AnimInspect only logs the asset (class, length, frame rate, skeleton, bone tracks). The log goes to
 <Project>/Saved/Logs, not the console. From Git Bash set MSYS_NO_PATHCONV=1.

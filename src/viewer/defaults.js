@@ -4,7 +4,9 @@
  * lighting presets without their own `skin` block reset to those values.
  */
 export const DEFAULTS = {
-	model: 'Pia Head', // character opened at startup (list name; ?model=<name> overrides it); falls back to the first
+	// character opened at startup (list name; ?model=<name> overrides it); null / missing = the first
+	model: null,
+	testModel: 'Pia Head', // the same in testing mode (mode.js)
 	lightPreset: 'portrait',
 	idleAnimation: 'MetaHuman Idle', // file name in /Animations (FBX or glTF), retargeted by bone name
 	lightRotation: - 33, // degrees

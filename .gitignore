@@ -4,3 +4,9 @@ dist
 *.local
 # 325 MB (8K PNG textures): over GitHub's 100 MB file limit, copied by hand
 Models/Stephane.glb
+# packed character files to send (scripts/pack-character.mjs), generated
+Export/
+# recorded demo footage (src/viewer/Recorder.js), large and generated
+Video/Captures/
+# the shareable showcase build (npm run build:showcase): characters from Export/, large
+dist-showcase/

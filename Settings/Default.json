@@ -5,6 +5,50 @@
 		"preset": "studio",
 		"rotation": 180,
 		"lightScale": 1.22,
+		"lights": [
+			{
+				"name": "Key",
+				"type": "directional",
+				"dir": [
+					40,
+					30
+				],
+				"intensity": 2.6,
+				"enabled": true,
+				"shadow": true,
+				"kelvin": null,
+				"color": null,
+				"tint": 0
+			},
+			{
+				"name": "Rim 1",
+				"type": "directional",
+				"dir": [
+					150,
+					25
+				],
+				"intensity": 2.2,
+				"enabled": true,
+				"shadow": false,
+				"kelvin": null,
+				"color": null,
+				"tint": 0
+			},
+			{
+				"name": "Rim 2",
+				"type": "directional",
+				"dir": [
+					-150,
+					25
+				],
+				"intensity": 1.6,
+				"enabled": true,
+				"shadow": false,
+				"kelvin": null,
+				"color": null,
+				"tint": 0
+			}
+		],
 		"environment": 1.02,
 		"exposure": 1,
 		"toneMapping": "aces",
@@ -60,7 +104,8 @@
 		],
 		"sssStrength": 0.48,
 		"envSpecular": 0.7,
-		"cavity": 0.6
+		"cavity": 0.6,
+		"poreDetail": 0.75
 	},
 	"eyes": {
 		"irisDepth": 0.34,
@@ -164,13 +209,13 @@
 			"blendLayer": true,
 			"colorSource": 1,
 			"tint": "#938e80",
-			"brightness": 0.66,
-			"shine": 0.32,
+			"brightness": 3.68,
+			"shine": 0.25,
 			"specular": 0.08,
 			"jitter": 0.26,
 			"volume": 0,
 			"clip": 0.02,
-			"coverage": 0.25
+			"coverage": 0
 		},
 		"facial": null
 	},
@@ -211,5 +256,5 @@
 			"paused": false
 		}
 	},
-	"savedAt": "2026-12-06T17:38:58.386Z"
+	"savedAt": "2026-12-06T19:04:07.714Z"
 }

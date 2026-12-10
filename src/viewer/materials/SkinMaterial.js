@@ -1,9 +1,10 @@
-import { MeshPhysicalNodeMaterial, PhysicalLightingModel, Color } from 'three/webgpu';
+import { MeshPhysicalNodeMaterial, PhysicalLightingModel, Color, DataTexture, LinearFilter } from 'three/webgpu';
 import {
 	BRDF_GGX, BRDF_Lambert, F_Schlick,
 	diffuseContribution, specularColorBlended, roughness,
 	normalView, normalViewGeometry, positionViewDirection, positionView, property, mrt,
-	uniform, vec3, vec4, float, mix, materialRoughness, materialColor, varying, textureLoad, ivec2, vertexIndex
+	uniform, vec3, vec4, float, mix, materialRoughness, materialColor, varying, textureLoad, ivec2, vertexIndex,
+	texture, normalMap, materialReference, sRGBTransferEOTF, sRGBTransferOETF, attribute, normalLocal
 } from 'three/tsl';
 import { teethParams } from './TeethMaterial.js';
 
@@ -13,7 +14,12 @@ import { teethParams } from './TeethMaterial.js';
  *
  * - Per-channel normal blurring: red light "sees" a softer surface than blue, because it
  *   travels further under the skin. We blend the detail normal towards the geometric
- *   normal with a different weight per RGB channel.
+ *   normal with a different weight per RGB channel. It stands in for the screen-space
+ *   scattering below, so it only covers the part that pass doesn't (1 − SSS amount);
+ *   applying both blurred the pores away.
+ * - The detail normal map is sampled with a negative mip bias ("Pore detail"): at portrait
+ *   distance pores are 1-2 pixels, and the default mip averaged them out. TRAA resolves the
+ *   extra shimmer.
  * - Per-channel wrapped diffuse: light bleeds past the terminator, more in red, which
  *   produces the warm falloff of pre-integrated skin shading.
  * - Dual-lobe GGX specular (Unreal defaults: 0.75x / 1.3x roughness, 0.85 mix) for the
@@ -23,6 +29,8 @@ import { teethParams } from './TeethMaterial.js';
  *   irradiance goes to the scene pass' `sss` target and is blurred with a skin profile.
  * - Specular occlusion from the albedo ("cavity"): pores and creases are darker in the texture
  *   and should not catch highlights or environment reflections (MetaHumans use a cavity map).
+ *   With a packed MetaHuman SRM(F) map as roughness texture (R = specular, G = roughness,
+ *   B = metalness) its specular channel is used instead: real pore-level specular.
  *
  * All parameters are shared uniforms so the UI can tweak every skin material live.
  */
@@ -54,8 +62,13 @@ export const skinParams = {
 	sssStrength: uniform( 1.0 ),
 	// environment (IBL) reflection strength, and specular occlusion from dark albedo (pores, creases)
 	envSpecular: uniform( 0.7 ),
-	cavity: uniform( 0.6 )
+	cavity: uniform( 0.6 ),
+	// how many mip levels sharper the skin normal map is sampled (0 = the GPU's choice)
+	poreDetail: uniform( 0.75 )
 };
+
+/** 1 while PostFX runs the screen-space skin scattering (set by PostFX.rebuild; not a look setting). */
+export const skinScreenScatter = uniform( 0 );
 
 /**
  * Diffuse irradiance of the skin (diffuse light / albedo), assigned by the lighting model and
@@ -73,6 +86,13 @@ export const skinInfo = { textureRoughness: 0.6 };
  * character and matte on another. The texture's pore-level detail is kept.
  */
 export const SKIN_ROUGHNESS_REF = 0.6;
+
+// filtered like the maps it stands in for: a DataTexture's default Nearest filtering makes three
+// read it with textureLoad (no sampler), so the shader code depended on which texture a node held
+// when it was built, and a precompiled shader did not match the frame's
+const WHITE = new DataTexture( new Uint8Array( [ 255, 255, 255, 255 ] ), 1, 1 );
+WHITE.minFilter = WHITE.magFilter = LinearFilter;
+WHITE.needsUpdate = true;
 
 const DEFAULTS = Object.fromEntries( Object.entries( skinParams ).map( ( [ k, u ] ) => [ k, u.value.isVector3 ? u.value.toArray() : u.value ] ) );
 
@@ -99,10 +119,12 @@ class SkinLightingModel extends PhysicalLightingModel {
 		const N = normalView;
 		const Ng = normalViewGeometry;
 
-		// --- diffuse: blurred normals + wrap per channel
-		const nR = mix( N, Ng, p.normalBlur.x ).normalize();
-		const nG = mix( N, Ng, p.normalBlur.y ).normalize();
-		const nB = mix( N, Ng, p.normalBlur.z ).normalize();
+		// --- diffuse: blurred normals + wrap per channel. The blur only covers what the screen-space
+		// scattering leaves sharp (1 - SSS amount), or the diffuse is blurred twice.
+		const blur = p.normalBlur.mul( skinScreenScatter.mul( p.sssStrength.clamp( 0, 1 ) ).oneMinus() );
+		const nR = mix( N, Ng, blur.x ).normalize();
+		const nG = mix( N, Ng, blur.y ).normalize();
+		const nB = mix( N, Ng, blur.z ).normalize();
 		const ndl = vec3( nR.dot( lightDirection ), nG.dot( lightDirection ), nB.dot( lightDirection ) );
 
 		const wrapped = ndl.add( p.wrap ).div( p.wrap.add( 1 ) ).clamp();
@@ -160,6 +182,14 @@ class SkinLightingModel extends PhysicalLightingModel {
 
 }
 
+/** The rendered mesh's weight of a morph target, as a uniform (0 when the mesh has no such target). */
+const morphWeight = ( name ) => uniform( 0 ).onObjectUpdate( ( { object } ) => {
+
+	const i = object?.morphTargetDictionary?.[ name ];
+	return i === undefined ? 0 : object.morphTargetInfluences[ i ];
+
+} );
+
 export class SkinMaterial extends MeshPhysicalNodeMaterial {
 
 	static get type() {
@@ -189,11 +219,63 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
 		// cavity: texels darker than the skin's average colour (pores, creases, lash line) lose
 		// specular, like the cavity map Unreal multiplies into MetaHuman skin specular
 		const ratio = base.dot( vec3( 0.2126, 0.7152, 0.0722 ) ).div( mean.dot( vec3( 0.2126, 0.7152, 0.0722 ) ) );
-		this.albedoCavity = mix( float( 1 ), ratio.smoothstep( 0.35, 1.0 ), p.cavity );
+		const albedoCavity = mix( float( 1 ), ratio.smoothstep( 0.35, 1.0 ), p.cavity );
+		// with a packed SRM roughness map (setPackedSpecular), its red channel is the specular: relative
+		// to its skin average, so the Specular level stays where it was and Cavity scales the variation
+		this.specPacked = uniform( 0 );
+		this.specMean = uniform( 0.5 );
+		const rough = texture( WHITE ).onObjectUpdate( ( { material } ) => material.roughnessMap ?? WHITE );
+		this.roughSpecMap = rough; // set again when the shader is built (setup)
+		const specVariation = rough.r.div( this.specMean.max( 0.02 ) ).clamp( 0, 2.5 );
+		this.albedoCavity = mix( albedoCavity, mix( float( 1 ), specVariation, p.cavity ), this.specPacked );
 
 		// diffuse irradiance + view depth for the screen-space scattering: a = view z (< 0) marks
 		// skin, a ≥ 0 is not blurred (Subsurface off, and every other material, see PostFX)
 		this.mrtNode = mrt( { sss: vec4( skinIrradiance, mix( float( 1 ), positionView.z, p.enabled ) ) } );
+
+	}
+
+	/**
+	 * Blink normals (BlinkNormals.js): the exports' morph targets carry no normals, so a closed lid
+	 * kept the open lid's fold normals and shaded as a dark band. Meshes with the `blinkNormalL / R`
+	 * attributes get them added, times the blink weights, before skinning.
+	 */
+	setupPosition( builder ) {
+
+		if ( builder.geometry?.hasAttribute( 'blinkNormalL' ) ) {
+
+			const delta = attribute( 'blinkNormalL', 'vec3' ).mul( morphWeight( 'CTRL_expressions_eyeBlinkL' ) )
+				.add( attribute( 'blinkNormalR', 'vec3' ).mul( morphWeight( 'CTRL_expressions_eyeBlinkR' ) ) );
+			normalLocal.assign( normalLocal.add( delta ).normalize() );
+
+		}
+
+		return super.setupPosition( builder );
+
+	}
+
+	setup( builder ) {
+
+		// the specular read holds the material's own roughness map when the shader is built: three
+		// gives one binding to texture nodes holding the same texture, so a placeholder still in place
+		// (the update swaps the map in later) changed the code, and a precompiled shader missed the
+		// frame's
+		this.roughSpecMap.value = this.roughnessMap ?? WHITE;
+		return super.setup( builder );
+
+	}
+
+	/**
+	 * The skin normal map with a negative mip bias (skinParams.poreDetail). Its own texture node
+	 * follows `this.normalMap`, so swapping maps (HeadMaps.js) keeps working.
+	 */
+	setupNormal() {
+
+		if ( this.normalNode || ! this.normalMap ) return super.setupNormal();
+		const map = texture( this.normalMap ).onObjectUpdate( ( { material } ) => material.normalMap ?? undefined );
+		const node = normalMap( map.bias( skinParams.poreDetail.negate() ), materialReference( 'normalScale', 'vec2' ) );
+		node.normalMapType = this.normalMapType;
+		return node;
 
 	}
 
@@ -214,10 +296,39 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
 
 	}
 
+	/**
+	 * Unreal's animated colour map for blinks (AnimatedMaps.js): a closed lid shows skin that the
+	 * open lid folds away, painted with the fold's shadow. Unreal blends in the "cm1" delta map there
+	 * (MF_skin_animated, Use Delta Maps): sRGB( base ) + ( cm1 − 0.5 ) · 0.5, through the
+	 * T_head_wm1_msk_01 region mask (R = left lid, G = right) times the head_wm1_blink_L / R curves,
+	 * here the mesh's own eyeBlinkL / R morph weights.
+	 */
+	setBlinkMaps( delta, mask ) {
+
+		const m = texture( mask );
+		const w = m.r.mul( morphWeight( 'CTRL_expressions_eyeBlinkL' ) ).add( m.g.mul( morphWeight( 'CTRL_expressions_eyeBlinkR' ) ) ).clamp( 0, 1 );
+		const base = this.colorNode.max( 0 );
+		const lid = sRGBTransferEOTF( sRGBTransferOETF( base ).add( texture( delta ).rgb.sub( 0.5 ).mul( 0.5 ) ).clamp( 0, 1 ) );
+		this.colorNode = mix( base, lid, w );
+		this.needsUpdate = true;
+
+	}
+
 	/** Average roughness of this material's map (times its factor): normalised to SKIN_ROUGHNESS_REF. */
 	setTextureRoughness( average ) {
 
 		this.roughnessNorm.value = SKIN_ROUGHNESS_REF / Math.max( average, 0.05 );
+
+	}
+
+	/**
+	 * The roughness map is a packed MetaHuman SRM map (R = specular): use its red channel as the
+	 * specular, `mean` being its average over the skin (null = a plain roughness map).
+	 */
+	setPackedSpecular( mean ) {
+
+		this.specPacked.value = mean ? 1 : 0;
+		if ( mean ) this.specMean.value = mean;
 
 	}
 

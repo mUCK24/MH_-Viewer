@@ -4,7 +4,7 @@ import {
 	attribute, vertexIndex, uniform, varying, vec3, vec4, float, cross, mix, max, smoothstep, hash,
 	modelWorldMatrix, modelWorldMatrixInverse, cameraViewMatrix, cameraPosition, positionViewDirection,
 	diffuseColor, screenCoordinate, interleavedGradientNoise, BRDF_Lambert, mx_noise_float, textureLoad, ivec2,
-	storage, positionPrevious, unpackUnorm2x16, unpackSnorm4x8, select, uint, instanceIndex, frameId
+	storage, positionPrevious, unpackUnorm2x16, unpackSnorm4x8, select, uint, instanceIndex, frameId, mrt
 } from 'three/tsl';
 
 /**
@@ -26,7 +26,9 @@ import {
  *   N follows the strands' width on screen, and widths grow to keep the overall coverage.
  * - Facial grooms (eyebrows): every root is bound to the nearest head-mesh triangle and follows
  *   its blendshape deformation (translation + the triangle's rotation), evaluated on the CPU for
- *   the bound vertices only and fed to the vertex shader through a small float texture.
+ *   the bound vertices only and fed to the vertex shader through a small float texture. They are
+ *   alpha blended rather than hashed (stable under camera and face motion), with a dithered
+ *   depth-only stand-in in the pre-pass so screen-space AO and contact shadows still see them.
  */
 
 // per-frame, from the main camera; shared by every groom
@@ -58,15 +60,15 @@ function groomParams( { color, tipColor, tipBlend, variation, shine, minPixels =
 
 // scalp hair: melanin 0.8 (root) with slightly sun-bleached ends
 export const hairParams = groomParams( { color: '#2c1d13', tipColor: '#47301f', tipBlend: 0.45, variation: 0.6, shine: 0.5 } );
-// Facial hair (no distance LOD, temporally dithered coverage, see HairMaterial) is drawn at least
-// 1.2 px wide. Measured on Stephane's beard, % of pixels changing per frame on a still image:
-// alphaHash 5 % at any width; dithered 2.4 % at 0.9 px, 1.8 % at 1.2 px, 1.1 % at 2 px. Beyond
-// ~1.2 px TRAA starts clamping the sparse samples away and the beard looks visibly thinner.
+// Facial hair (no distance LOD, alpha-blended coverage, see HairMaterial) is drawn at least
+// 1.2 px wide: narrower ribbons alias (no MSAA), wider ones look soft.
 // eyebrows: darker than the hair, nearly uniform along their short length, less shiny
 export const browParams = groomParams( { color: '#1b120c', tipColor: '#24180f', tipBlend: 0.6, variation: 0.4, shine: 0.3, minPixels: 1.2 } );
 // beards and moustaches: like the brows, a little lighter towards the tips
 export const beardParams = groomParams( { color: '#221710', tipColor: '#2f2015', tipBlend: 0.5, variation: 0.5, shine: 0.35, minPixels: 1.2 } );
 export const mustacheParams = groomParams( { color: '#221710', tipColor: '#2f2015', tipBlend: 0.5, variation: 0.5, shine: 0.35, minPixels: 1.2 } );
+// eyelashes: near black, uniform along their length, a little glossy
+export const lashStrandParams = groomParams( { color: '#0f0a07', tipColor: '#140d09', tipBlend: 0.6, variation: 0.3, shine: 0.4, minPixels: 1.2 } );
 
 // Natural hair colours by melanin (eumelanin: platinum -> black) and redness (pheomelanin:
 // the same lightness shifted to strawberry / copper / auburn). sRGB stops, interpolated in linear.
@@ -89,6 +91,9 @@ export function melaninColor( melanin, redness, out = new THREE.Color() ) {
 }
 
 const _c = new THREE.Color(), _c2 = new THREE.Color();
+
+// the 'clay' analysis view's grey (Viewer.js makeDebugMaterial), in the linear working space
+const CLAY = new THREE.Color( 0xb9b4ae );
 
 const MAGIC = 0x52494148; // 'HAIR'
 
@@ -329,16 +334,20 @@ export class HairLightingModel extends LightingModel {
 
 		};
 
-		const expR = mix( 30, 320, shine );
+		const expR = mix( 60, 500, shine );
 		const expTRT = expR.mul( 0.35 );
-		const R = lobe( float( - 0.08 ), expR ).mul( 0.025 );
+		const R = lobe( float( - 0.08 ), expR ).mul( 0.01 );
 		const sparkle = mix( 0.4, 1.6, rand );
-		const TRT = lobe( float( 0.12 ), expTRT ).mul( 0.035 ).mul( sparkle );
+		const TRT = lobe( float( 0.12 ), expTRT ).mul( 0.02 ).mul( sparkle );
 		const visibility = N.dot( L ).add( 0.35 ).clamp();
 		// params.specular (optional): overall highlight strength (hair cards are planar, so a whole
 		// card lights up at once where strands would only catch a few highlights)
 		const strength = this.params.specular ?? float( 1 );
-		const spec = vec3( R ).add( albedo.sqrt().mul( TRT ) ).mul( shine.mul( 1.2 ).add( 0.2 ) ).mul( strength );
+		// Shine scales the highlight from nothing (0 = matte) as well as tightening it. (It used to keep
+		// a 0.2 floor at shine 0 with the broadest lobe, a grey sheen the slider couldn't remove, and
+		// twice the strength over lobes half as tight: dark hair went silver from shine ~0.25 up.)
+		const amount = shine.mul( 0.6 ).add( smoothstep( 0, 0.5, shine ).mul( 0.1 ) );
+		const spec = vec3( R ).add( albedo.sqrt().mul( TRT ) ).mul( amount ).mul( strength );
 		reflectedLight.directSpecular.addAssign( lightColor.mul( spec ).mul( visibility ) );
 
 		// TT: light passing through the strand towards the eye (back-lit rim glow)
@@ -352,7 +361,8 @@ export class HairLightingModel extends LightingModel {
 		const { irradiance, radiance, ambientOcclusion, reflectedLight } = builder.context;
 		const albedo = diffuseColor.rgb;
 		reflectedLight.indirectDiffuse.addAssign( irradiance.mul( BRDF_Lambert( { diffuseColor: albedo } ) ) );
-		reflectedLight.indirectSpecular.addAssign( radiance.mul( albedo.sqrt() ).mul( this.params.shine.mul( 0.08 ).add( 0.02 ) ).mul( this.params.specular ?? float( 1 ) ) );
+		const shine = this.params.shine;
+		reflectedLight.indirectSpecular.addAssign( radiance.mul( albedo.sqrt() ).mul( shine.mul( 0.05 ).add( smoothstep( 0, 0.5, shine ).mul( 0.01 ) ) ).mul( this.params.specular ?? float( 1 ) ) );
 		if ( ambientOcclusion ) {
 
 			reflectedLight.indirectDiffuse.mulAssign( ambientOcclusion );
@@ -377,17 +387,20 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 	 * @param {object} params groomParams() uniforms
 	 * @param {THREE.DataTexture|null} deform per-strand root deformation (3 texels per strand:
 	 *   offset, rotation quaternion, rest root; file meters), or null for a rigid groom
-	 * @param {boolean} temporalDither coverage dithered with a per-frame threshold (facial hair, see below)
+	 * @param {'hash'|'blend'|'prepass'} coverageMode how sub-pixel coverage is drawn:
+	 *   'hash' alphaHash discards resolved by TRAA (scalp hair); 'blend' alpha blending (facial
+	 *   hair); 'prepass' the facial hair's depth-only stand-in in the pre-pass (see below)
 	 */
-	constructor( hair, params, deform = null, buffers = null, temporalDither = false ) {
+	constructor( hair, params, deform = null, buffers = null, coverageMode = 'hash' ) {
 
 		super( { side: THREE.DoubleSide, roughness: 0.45, metalness: 0 } );
 		this.isHairMaterial = true;
 		this.params = params;
-		this.transparent = false;
-		// coverage -> dithered discards, resolved by TRAA (PostFX); temporalDither replaces three's
-		// alphaHash further down
-		this.alphaHash = ! temporalDither;
+		this.coverageMode = coverageMode;
+		// coverage -> dithered discards, resolved by TRAA (PostFX); the other modes further down
+		this.alphaHash = coverageMode === 'hash';
+		this.transparent = coverageMode === 'blend';
+		this.depthWrite = coverageMode !== 'blend';
 
 		const P = hair.points;
 		const size = hair.max.map( ( v, c ) => v - hair.min[ c ] );
@@ -400,9 +413,9 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 			// instance = strand, vertex = point * 2 + side (from the shared strip index)
 			strandId = instanceIndex;
 			const pointIndex = strandId.mul( P ).add( vertexIndex.div( 2 ) );
-			const words = storage( buffers.pos, 'uvec2', buffers.pos.count ).toReadOnly().element( pointIndex );
+			const words = storage( buffers.pos, 'uvec2', buffers.pos.count ).setName( 'strandPoints' ).toReadOnly().element( pointIndex );
 			hp = vec4( unpackUnorm2x16( words.x ), unpackUnorm2x16( words.y ) );
-			ht = unpackSnorm4x8( storage( buffers.tan, 'uint', buffers.tan.count ).toReadOnly().element( pointIndex ) );
+			ht = unpackSnorm4x8( storage( buffers.tan, 'uint', buffers.tan.count ).setName( 'strandTangents' ).toReadOnly().element( pointIndex ) );
 			side = select( vertexIndex.mod( 2 ).equal( uint( 1 ) ), float( 1 ), float( - 1 ) );
 
 		} else {
@@ -499,23 +512,78 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 		const hue = vec3( float( 1 ).add( warm ), float( 1 ).add( warm.mul( 0.3 ) ), float( 1 ).sub( warm.mul( 0.6 ) ) );
 		const root = mix( 0.7, 1, smoothstep( 0, 0.3, tv ) ); // roots sit in the groom's shadow
 		this.colorNode = vec4( base.mul( brightness ).mul( hue ).mul( root ).clamp( 0, 1 ), coverage );
+		this.litColorNode = this.colorNode;
+		this.coverage = coverage;
+		this.view = 'lit';
 
 		// shadow map: same coverage, hashed in shadow-map space
 		this.maskShadowNode = coverage.greaterThan( interleavedGradientNoise( screenCoordinate.xy ) );
 
-		if ( temporalDither ) {
+		// Facial hair has no distance LOD, so its strands stay sub-pixel with very low coverage (a few
+		// %). Drawn as stochastic discards (alphaHash, or a per-frame dither) each frame holds only a
+		// sparse sample of the beard and the image exists only in the TRAA history, which falls
+		// apart under motion: camera moves raise the current frame's weight and clip the history
+		// against the sparse current neighbourhood, and blendshape motion has no motion vectors, so
+		// brows / beards turned into grainy smears whenever the camera or the face moved.
+		// So it is alpha blended: every frame is complete and nothing depends on the history.
+		if ( coverageMode === 'blend' ) {
 
-			// Facial hair has no distance LOD, so its strands stay sub-pixel with very low coverage.
-			// alphaHash's threshold is fixed in object space, so TRAA keeps seeing the same few noisy
-			// samples and the hair sparkles (~5 % of beard pixels changing every frame on a still
-			// image). A per-pixel threshold that moves every frame (golden-ratio steps over interleaved
-			// gradient noise) lets the TRAA history average towards the true coverage (1.8 % at
-			// 1.2 px), while the strands keep their own depth, normals and motion vectors. (Alpha
-			// blending flickered least but lost the motion vectors: the beard ghosted under motion.)
-			const threshold = interleavedGradientNoise( screenCoordinate.xy ).add( frameId.toFloat().mul( 0.6180339887 ) ).fract();
-			this.maskNode = coverage.greaterThan( threshold );
+			// skin scatter (PostFX) finds skin pixels by a negative alpha in the `sss` target and
+			// everything else writes alpha 1; blending with the coverage instead keeps the scatter
+			// of the skin showing through the hair, in proportion
+			this.mrtNode = mrt( { sss: vec4( 0, 0, 0, coverage ) } );
 
 		}
+
+		// Blended hair is not in the pre-pass, so GTAO / SSGI / contact shadows would not see it,
+		// and the self-shadowing of a dense beard (most of its darkness) would be lost. A stand-in
+		// with the same strands, dithered per pixel and per frame (golden-ratio steps over
+		// interleaved gradient noise), gives the pre-pass the beard's depth, normals and motion
+		// vectors; the blended colour then samples that occlusion. Elsewhere it draws nothing.
+		if ( coverageMode === 'prepass' ) {
+
+			// frame id mod 192: the sequence repeats every 192 frames, so a recording (Recorder.js, which
+			// starts each take on a multiple of 192) gets the same dither in every take
+			const threshold = interleavedGradientNoise( screenCoordinate.xy ).add( frameId.mod( 192 ).toFloat().mul( 0.6180339887 ) ).fract();
+			this.maskNode = coverage.greaterThan( threshold );
+			this.ribbonPositionNode = this.positionNode;
+
+		}
+
+	}
+
+	setup( builder ) {
+
+		if ( this.coverageMode === 'prepass' ) {
+
+			// the pre-pass is the pass whose MRT has motion vectors (PostFX); every pass builds its
+			// own program (the render context is part of the material cache key). Elsewhere the
+			// ribbons collapse to a point, so nothing is rasterised.
+			const prePass = builder.renderer.getMRT()?.has( 'velocity' ) === true;
+			this.positionNode = prePass ? this.ribbonPositionNode : vec3( 0 );
+
+		}
+
+		return super.setup( builder );
+
+	}
+
+	/**
+	 * The viewer's analysis views (Viewer.setRenderMode) on the strands, which have no glTF material
+	 * to swap: 'normals' the shading normal (view space, as the other meshes show it), 'albedo' the
+	 * unlit strand colour, 'clay' the lit strands in the clay grey; anything else draws them as usual.
+	 * Coverage (alpha hash / blend) is kept, so the groom keeps its density in every view.
+	 */
+	setView( mode ) {
+
+		if ( mode !== 'normals' && mode !== 'albedo' && mode !== 'clay' ) mode = 'lit';
+		if ( mode === this.view || this.coverageMode === 'prepass' ) return;
+		this.view = mode;
+		this.colorNode = mode === 'clay' ? vec4( vec3( CLAY.r, CLAY.g, CLAY.b ), this.coverage ) : this.litColorNode;
+		if ( mode === 'normals' ) this.outputNode = vec4( this.strand.N.mul( 0.5 ).add( 0.5 ), diffuseColor.a );
+		else if ( mode === 'albedo' ) this.outputNode = diffuseColor;
+		else this.outputNode = null;
+		this.needsUpdate = true;
 
 	}
 
@@ -542,19 +610,21 @@ const norm = ( s ) => String( s ?? '' ).toLowerCase().replace( /[^a-z0-9]/g, '' 
 // which layer a groom file belongs to, by name
 const MUSTACHE = /mustache|moustache/i;
 const BEARD = /beard|goatee|stubble|sideburn/i;
-const BROWS = /brow|lash/i;
-const kindOf = ( name ) => MUSTACHE.test( name ) ? 'mustache' : BEARD.test( name ) ? 'beard' : BROWS.test( name ) ? 'brows' : 'hair';
+const LASHES = /lash/i;
+const BROWS = /brow/i;
+const kindOf = ( name ) => MUSTACHE.test( name ) ? 'mustache' : BEARD.test( name ) ? 'beard' : LASHES.test( name ) ? 'lashes' : BROWS.test( name ) ? 'brows' : 'hair';
 
 const LAYER_DEFAULTS = {
 	hair: { melanin: 0.8, tipLighten: 0.12, name: 'HairStrands' },
 	brows: { melanin: 0.9, tipLighten: 0.04, name: 'BrowStrands' },
+	lashes: { melanin: 0.97, tipLighten: 0.02, name: 'LashStrands' },
 	beard: { melanin: 0.85, tipLighten: 0.08, name: 'BeardStrands' },
 	mustache: { melanin: 0.85, tipLighten: 0.08, name: 'MustacheStrands' }
 };
 
 /**
  * One groom layer on the current character. The default instance is the scalp hair; it owns the
- * facial layers `brows`, `beard` and `mustache`, whose roots follow the face's blendshapes.
+ * facial layers `brows`, `lashes`, `beard` and `mustache`, whose roots follow the face's blendshapes.
  */
 export class HairStrands {
 
@@ -564,7 +634,9 @@ export class HairStrands {
 		this.kind = kind;
 		this.params = params;
 		this.catalog = []; // { url, name, fileName, header? }
+		this.packGrooms = []; // the current character file's own grooms (setPackGrooms)
 		this.enabled = true;
+		this.renderHidden = false; // render-mode override (the 'standard' comparison): cards, no strands
 		this.density = 1;
 		const facial = kind !== 'hair';
 		const defaults = LAYER_DEFAULTS[ kind ];
@@ -588,9 +660,10 @@ export class HairStrands {
 		this._face = null;
 		this._deform = null;
 		this.brows = facial ? null : new HairStrands( viewer, { kind: 'brows', params: browParams } );
+		this.lashes = facial ? null : new HairStrands( viewer, { kind: 'lashes', params: lashStrandParams } );
 		this.beard = facial ? null : new HairStrands( viewer, { kind: 'beard', params: beardParams } );
 		this.mustache = facial ? null : new HairStrands( viewer, { kind: 'mustache', params: mustacheParams } );
-		this.facialLayers = facial ? [] : [ this.brows, this.beard, this.mustache ];
+		this.facialLayers = facial ? [] : [ this.brows, this.lashes, this.beard, this.mustache ];
 		if ( facial ) this.setMelanin( this.melanin, this.redness );
 
 	}
@@ -602,9 +675,27 @@ export class HairStrands {
 
 	}
 
+	/**
+	 * The grooms a character file carries (CharacterPack.js, its Hair/ files as { name, file }), or
+	 * none: the character wears them whatever their target, ahead of the /Hair catalog's.
+	 */
+	async setPackGrooms( files ) {
+
+		this.packGrooms = await Promise.all( ( files ?? [] ).map( async ( { name, file } ) => ( {
+			url: `pack:${name}`, // the key the panel and the settings pick by
+			fileName: name,
+			name: name.replace( /\.hair$/i, '' ).replace( /[_-]+/g, ' ' ),
+			file,
+			header: readHairHeader( await file.slice( 0, 512 ).arrayBuffer() )
+		} ) ) );
+		for ( const layer of this.facialLayers ) layer.packGrooms = this.packGrooms;
+
+	}
+
 	/** Whole file, not kept (reloading the same groom is served from the HTTP cache). */
 	async _fetch( entry ) {
 
+		if ( entry.file ) return entry.file.arrayBuffer();
 		const r = await fetch( entry.url );
 		if ( ! r.ok ) throw new Error( `${entry.fileName}: HTTP ${r.status}` );
 		return r.arrayBuffer();
@@ -630,14 +721,17 @@ export class HairStrands {
 	}
 
 	/**
-	 * Grooms of this layer's kind usable on the current model (matching target, or no target).
-	 * A "<target> Head" model (a head-only cut, scripts/strip-glb.mjs) wears its target's grooms.
+	 * Grooms of this layer's kind usable on the current model (matching target, or no target), the
+	 * character file's own first. A "<target> Head" model (a head-only cut, scripts/strip-glb.mjs)
+	 * wears its target's grooms.
 	 */
 	available() {
 
 		const model = norm( this.modelName );
 		const fits = ( target ) => norm( target ) === model || norm( target ) + 'head' === model;
-		return this.catalog.filter( ( e ) => e.header && kindOf( e.name ) === this.kind && ( ! e.header.target || fits( e.header.target ) ) );
+		const own = this.packGrooms.filter( ( e ) => kindOf( e.name ) === this.kind );
+		const library = this.catalog.filter( ( e ) => e.header && kindOf( e.name ) === this.kind && ( ! e.header.target || fits( e.header.target ) ) );
+		return [ ...own, ...library.filter( ( e ) => ! own.some( ( o ) => o.fileName === e.fileName ) ) ];
 
 	}
 
@@ -661,6 +755,13 @@ export class HairStrands {
 			if ( this.kind === 'brows' ) {
 
 				if ( /brow/i.test( names ) ) this.cards.push( o );
+				return;
+
+			}
+
+			if ( this.kind === 'lashes' ) {
+
+				if ( /lash/i.test( names ) ) this.cards.push( o );
 				return;
 
 			}
@@ -741,9 +842,23 @@ export class HairStrands {
 		const deform = this.followMorphs && this._face ? this._bindToFace( hair, rootOf ) : null;
 		const useStorage = this.viewer.renderer?.backend?.isWebGPUBackend === true;
 		const { geometry, buffers } = buildGeometry( hair, useStorage );
-		const material = new HairMaterial( hair, this.params, deform?.texture ?? null, buffers, this.kind !== 'hair' );
+		const facial = this.kind !== 'hair';
+		const material = new HairMaterial( hair, this.params, deform?.texture ?? null, buffers, facial ? 'blend' : 'hash' );
+		material.setView( this.renderMode );
 		const mesh = new THREE.Mesh( geometry, material );
+		if ( facial ) {
+
+			// the pre-pass stand-in (see HairMaterial): a child, so it shares the transform,
+			// visibility and geometry (LOD draw range)
+			const prePass = new THREE.Mesh( geometry, new HairMaterial( hair, this.params, deform?.texture ?? null, buffers, 'prepass' ) );
+			prePass.name = LAYER_DEFAULTS[ this.kind ].name + 'PrePass';
+			prePass.frustumCulled = true;
+			mesh.add( prePass );
+
+		}
+
 		if ( buffers ) freeAfterUpload( mesh, [ buffers.pos, buffers.tan ] );
+		this._buffers = buffers;
 		mesh.name = LAYER_DEFAULTS[ this.kind ].name;
 		mesh.castShadow = true;
 		mesh.receiveShadow = true;
@@ -757,7 +872,7 @@ export class HairStrands {
 
 		}
 
-		mesh.visible = this.enabled;
+		mesh.visible = this.enabled && ! this.renderHidden;
 		mesh.updateMatrixWorld( true );
 		this.mesh = mesh;
 		// keep only what LOD / stats / deformation need: the file payload is released
@@ -970,6 +1085,12 @@ export class HairStrands {
 		this.mesh.removeFromParent();
 		this.mesh.geometry.dispose();
 		this.mesh.material.dispose();
+		for ( const child of this.mesh.children ) child.material.dispose(); // pre-pass stand-in
+		// the storage buffers belong to no geometry, so geometry.dispose() doesn't free them: every
+		// groom switch kept its GPU copy (15–30 MB each) for the rest of the session
+		const attributes = this.viewer.renderer?._attributes;
+		if ( this._buffers && attributes ) for ( const a of Object.values( this._buffers ) ) attributes.delete( a );
+		this._buffers = null;
 		this._deform?.texture.dispose();
 		this._deform = null;
 		this.mesh = null;
@@ -981,7 +1102,7 @@ export class HairStrands {
 	/** Card version of the groom is visible exactly when no strand groom is shown. */
 	_syncCards() {
 
-		const strands = !! this.mesh && this.enabled;
+		const strands = !! this.mesh && this.enabled && ! this.renderHidden;
 		for ( const o of this.cards ?? [] ) o.visible = ! strands;
 
 	}
@@ -989,8 +1110,30 @@ export class HairStrands {
 	setEnabled( v ) {
 
 		this.enabled = v;
-		if ( this.mesh ) this.mesh.visible = v;
+		if ( this.mesh ) this.mesh.visible = v && ! this.renderHidden;
 		this._syncCards();
+
+	}
+
+	/**
+	 * Hides the strands (this layer and the facial ones) and shows the model's own cards, without
+	 * touching `enabled` (saved with the settings). Used by the 'standard' render mode.
+	 */
+	setRenderHidden( v ) {
+
+		this.renderHidden = v;
+		if ( this.mesh ) this.mesh.visible = this.enabled && ! v;
+		this._syncCards();
+		for ( const layer of this.facialLayers ) layer.setRenderHidden( v );
+
+	}
+
+	/** The viewer's render mode: the analysis views (normals, albedo, clay) apply to the strands too. */
+	setRenderMode( mode ) {
+
+		this.renderMode = mode;
+		this.mesh?.material.setView( mode );
+		for ( const layer of this.facialLayers ) layer.setRenderMode( mode );
 
 	}
 
@@ -1059,7 +1202,7 @@ export class HairStrands {
 		}
 
 		// ease the LOD (idle sway / zoom would otherwise move the cut-off every frame)
-		const now = performance.now();
+		const now = this.viewer.now?.() ?? performance.now(); // a recording's own clock
 		const dt = this._lodTime ? Math.min( 0.25, ( now - this._lodTime ) / 1000 ) : 1;
 		this._lodTime = now;
 		if ( ! Number.isFinite( fraction ) ) fraction = 1; // e.g. a camera with no valid position yet

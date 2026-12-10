@@ -17,13 +17,19 @@ import {
  * influences fit WebGPU's 8 vertex-buffer limit. `installMultiInfluenceSkinning()` patches
  * NodeMaterial.setupPosition so such meshes are skinned with every influence — position, normal,
  * tangent and the previous-frame position used for TRAA motion vectors.
+ *
+ * Meshes with up to four influences take the same path (their skinIndex / skinWeight), not three's
+ * own skinning: its bone-matrix buffers are unnamed, so the WGSL carries a fresh node id
+ * ("NodeBuffer_<id>") on every build. No two builds of a skinned mesh then shared a shader: each
+ * render pass, every precompile and every character compiled its own. Named buffers keep the code
+ * identical, so the compiled shaders are reused.
  */
 
 const EXTRA = /^(joints|weights)_(\d+)$/;
 
 /**
- * Returns the number of 4-influence sets the mesh really uses (1 when it can stay on three's
- * built-in skinning). Rewrites the geometry's skin attributes in place.
+ * Returns the number of 4-influence sets the mesh really uses (1: its skinIndex / skinWeight are
+ * enough). Rewrites the geometry's skin attributes in place.
  */
 export function prepareMultiInfluence( mesh ) {
 
@@ -100,7 +106,7 @@ function boneMatrixAccessor( builder, skeleton, data = null ) {
 	if ( data ) {
 
 		// previous-frame matrices (our own copy)
-		if ( fits ) return buffer( data, 'mat4', skeleton.bones.length );
+		if ( fits ) return buffer( data, 'mat4', skeleton.bones.length ).setName( 'previousBoneMatrices' );
 		if ( skeleton.boneTexture === null ) skeleton.computeBoneTexture();
 		const { width, height } = skeleton.boneTexture.image;
 		const tex = new THREE.DataTexture( data, width, height, THREE.RGBAFormat, THREE.FloatType );
@@ -111,7 +117,7 @@ function boneMatrixAccessor( builder, skeleton, data = null ) {
 
 	}
 
-	if ( fits ) return referenceBuffer( 'skeleton.boneMatrices', 'mat4', skeleton.bones.length );
+	if ( fits ) return referenceBuffer( 'skeleton.boneMatrices', 'mat4', skeleton.bones.length ).setName( 'boneMatrices' );
 	if ( skeleton.boneTexture === null ) skeleton.computeBoneTexture();
 	const tex = texture( skeleton.boneTexture );
 	OnObjectUpdate( ( { object } ) => {
@@ -165,9 +171,10 @@ const _history = new WeakMap();
 const skinningN = Fn( ( [ mesh ], builder ) => {
 
 	const skeleton = mesh.skeleton;
-	const count = mesh.userData.skinSets;
+	const count = mesh.userData.skinSets ?? 1;
 	const sets = [];
-	for ( let s = 0; s < count; s ++ ) sets.push( { index: attribute( `skinIndexN${s}`, 'uvec4' ), weight: attribute( `skinWeightN${s}`, 'vec4' ) } );
+	if ( count > 1 ) for ( let s = 0; s < count; s ++ ) sets.push( { index: attribute( `skinIndexN${s}`, 'uvec4' ), weight: attribute( `skinWeightN${s}`, 'vec4' ) } );
+	else sets.push( { index: attribute( 'skinIndex', 'uvec4' ), weight: attribute( 'skinWeight', 'vec4' ) } );
 
 	const bindMatrix = reference( 'bindMatrix', 'mat4' );
 	const bindMatrixInverse = reference( 'bindMatrixInverse', 'mat4' );
@@ -218,9 +225,10 @@ const skinningN = Fn( ( [ mesh ], builder ) => {
 let installed = false;
 
 /**
- * Patches NodeMaterial.setupPosition once: meshes prepared with more than one influence set are
- * skinned here instead of by three's 4-influence skinning. Order matches three's (morph targets
+ * Patches NodeMaterial.setupPosition once: every skinned mesh is skinned here instead of by three's
+ * skinning (more than four influences, and stable shader code, see the top). Order matches three's (morph targets
  * first, then skinning); these meshes have no positionNode / displacement map of their own.
+ * Also names three's morph-weight buffer, for the same stable shader code.
  */
 export function installMultiInfluenceSkinning() {
 
@@ -230,7 +238,7 @@ export function installMultiInfluenceSkinning() {
 	NodeMaterial.prototype.setupPosition = function ( builder ) {
 
 		const object = builder.object;
-		if ( ! object.isSkinnedMesh || ! ( object.userData.skinSets > 1 ) ) return setupPosition.call( this, builder );
+		if ( ! object.isSkinnedMesh ) return setupPosition.call( this, builder );
 
 		object.isSkinnedMesh = false; // run morphs (and the rest) without three's skinning
 		try {
@@ -245,6 +253,17 @@ export function installMultiInfluenceSkinning() {
 
 		skinningN( object );
 		return positionLocal;
+
+	};
+
+	// three's morph targets read their weights from an unnamed uniform array (Morph.js), which
+	// became "NodeBuffer_<id>" too: the head, eyes, lashes, teeth and their shadow passes were new
+	// shader code on every character load, so the driver compiled them all again
+	const setupArray = THREE.UniformArrayNode.prototype.setup;
+	THREE.UniformArrayNode.prototype.setup = function ( builder ) {
+
+		if ( this.name === '' && this.array === builder.object?.morphTargetInfluences ) this.setName( 'morphTargetInfluences' );
+		return setupArray.call( this, builder );
 
 	};
 

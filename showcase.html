@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Character Showcase</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="/src/ui/style.css" />
+	<style>
+		.toolbar { flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 24px); }
+		.showcase-hint { position: absolute; z-index: 2; right: 16px; top: 18px; color: var(--muted); font-size: 11px; pointer-events: none; }
+		.start { display: flex; gap: 8px; justify-content: center; }
+		.start button { background: rgba(255,255,255,.07); border: 1px solid var(--line); }
+		.start button.primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; border-color: transparent; }
+		@media (max-width: 900px) { .showcase-hint { display: none; } }
+	</style>
+</head>
+<body>
+	<div id="app">
+		<div id="viewport"></div>
+
+		<header class="hud top-left">
+			<div class="title"><span id="model-name">Character Showcase</span><span class="badge" id="config-name"></span></div>
+		</header>
+
+		<nav class="hud toolbar" id="toolbar">
+			<div class="group" role="group" aria-label="Character" id="characters" hidden></div>
+			<div class="sep" id="characters-sep" hidden></div>
+			<div class="group" role="group" aria-label="Open">
+				<button data-open="character" title="Open a character file (.glb) exported from the viewer (O)">+ Character</button>
+				<button data-open="config" title="Open a config file (.json) saved from the viewer">Config…</button>
+			</div>
+			<div class="sep"></div>
+			<div class="group" role="group" aria-label="Camera">
+				<button data-shot="body" class="active" title="Full body (1)">Full body</button>
+				<button data-shot="upper" title="Upper body (2)">Upper</button>
+				<button data-shot="face" title="Face (3)">Face</button>
+			</div>
+			<div class="sep"></div>
+			<button class="icon" id="btn-turntable" title="Turntable (T)" aria-label="Turntable">
+				<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></svg>
+			</button>
+			<button class="icon" id="btn-shot" title="Screenshot (P)" aria-label="Screenshot">
+				<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+			</button>
+			<button class="icon" id="btn-full" title="Fullscreen (F)" aria-label="Fullscreen">
+				<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+			</button>
+		</nav>
+
+		<div class="showcase-hint">Drag to orbit · scroll to zoom · right-drag to pan · drop .glb / .json files to open</div>
+
+		<div class="overlay" id="loader">
+			<div class="loader-card">
+				<div class="ring" id="ring"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" class="track"/><circle cx="24" cy="24" r="20" class="bar" id="loader-bar"/></svg></div>
+				<div class="loader-text" id="loader-text">Starting renderer…</div>
+				<div class="start" id="start" hidden>
+					<button class="primary" data-open="character">Open character…</button>
+					<button data-open="config">Open config…</button>
+				</div>
+			</div>
+		</div>
+
+		<div class="overlay drop" id="drop" hidden><div>Drop a character (.glb) or config (.json)</div></div>
+	</div>
+	<script type="module" src="/src/showcase.js"></script>
+</body>
+</html>

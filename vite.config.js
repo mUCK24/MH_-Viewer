@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /**
  * Dev only: POST /__settings { file, data } writes Settings/<file>.json, so per-character
@@ -64,6 +65,120 @@ function settingsWriter() {
 
 						res.statusCode = 400;
 						res.end( JSON.stringify( { ok: false, error: String( e.message || e ) } ) );
+
+					}
+
+				} );
+
+			} );
+
+		}
+	};
+
+}
+
+/**
+ * Dev only: the video recorder (src/viewer/Recorder.js) streams MP4s here.
+ * POST /__video?file=<name>.mp4&pos=<byte offset>[&create=1], body = the bytes to write at that offset
+ * (the MP4 muxer writes its index last and patches a header). Files land in Video/Captures/.
+ */
+function videoWriter() {
+
+	return {
+		name: 'video-writer',
+		apply: 'serve',
+		configureServer( server ) {
+
+			const dir = path.resolve( server.config.root, 'Video', 'Captures' );
+			server.middlewares.use( '/__video', ( req, res, next ) => {
+
+				if ( req.method !== 'POST' ) return next();
+				const chunks = [];
+				req.on( 'data', ( c ) => chunks.push( c ) );
+				req.on( 'end', () => {
+
+					res.setHeader( 'Content-Type', 'application/json' );
+					try {
+
+						const q = new URL( req.url, 'http://x' ).searchParams;
+						const name = path.basename( String( q.get( 'file' ) ?? '' ) ).replace( /[^\w.-]+/g, '_' );
+						if ( ! name.endsWith( '.mp4' ) ) throw new Error( 'expected file=<name>.mp4' );
+						const pos = Number( q.get( 'pos' ) ?? 0 );
+						if ( ! Number.isSafeInteger( pos ) || pos < 0 ) throw new Error( 'bad pos' );
+						fs.mkdirSync( dir, { recursive: true } );
+						const file = path.join( dir, name );
+						const fd = fs.openSync( file, q.has( 'create' ) ? 'w' : 'r+' );
+						try {
+
+							const data = Buffer.concat( chunks );
+							if ( data.length ) fs.writeSync( fd, data, 0, data.length, pos );
+
+						} finally {
+
+							fs.closeSync( fd );
+
+						}
+
+						res.end( JSON.stringify( { ok: true, path: `Video/Captures/${name}` } ) );
+
+					} catch ( e ) {
+
+						res.statusCode = 400;
+						res.end( JSON.stringify( { ok: false, error: String( e.message || e ) } ) );
+
+					}
+
+				} );
+
+			} );
+
+		}
+	};
+
+}
+
+/**
+ * Dev only: POST /__ktx2?kind=map|normalMap|roughnessMap, body = an image (png / jpg / webp), answers
+ * the image as KTX2, encoded like the character textures (scripts/ktx2-encode.mjs; roughness scaled
+ * to 2048²). Export character file compresses the face maps swapped in at runtime with it. Needs
+ * KTX-Software's `ktx`; without it the answer is 501 and the export keeps the image as it is.
+ */
+function ktx2Encoder() {
+
+	return {
+		name: 'ktx2-encoder',
+		apply: 'serve',
+		configureServer( server ) {
+
+			server.middlewares.use( '/__ktx2', ( req, res, next ) => {
+
+				if ( req.method !== 'POST' ) return next();
+				const chunks = [];
+				req.on( 'data', ( c ) => chunks.push( c ) );
+				req.on( 'end', async () => {
+
+					const fail = ( status, error ) => {
+
+						res.statusCode = status;
+						res.setHeader( 'Content-Type', 'application/json' );
+						res.end( JSON.stringify( { ok: false, error } ) );
+
+					};
+
+					try {
+
+						const { encodeKtx2, findKtx, KIND_OF } = await import( pathToFileURL( path.resolve( server.config.root, 'scripts/ktx2-encode.mjs' ) ).href );
+						const kind = KIND_OF[ new URL( req.url, 'http://x' ).searchParams.get( 'kind' ) ];
+						if ( ! kind ) return fail( 400, 'expected kind=map|normalMap|roughnessMap' );
+						const out = await encodeKtx2( Buffer.concat( chunks ), { kind, maxSize: kind === 'data' ? 2048 : 0, ktx: findKtx() } );
+						res.setHeader( 'Content-Type', 'image/ktx2' );
+						res.setHeader( 'X-Size', `${out.width}x${out.height}` );
+						res.end( out.data );
+
+					} catch ( e ) {
+
+						if ( e.code === 'ENOENT' ) fail( 501, 'KTX-Software (ktx) is not installed' );
+						else fail( 500, String( e.message || e ) );
 
 					}
 
@@ -156,12 +271,56 @@ function characterLibrary() {
 
 }
 
-export default defineConfig( {
-	plugins: [ settingsWriter(), characterLibrary() ],
+/**
+ * `vite build --mode showcase` (npm run build:showcase): the view-only showcase (showcase.html,
+ * src/showcase.js) with the characters in Export/, written to dist-showcase/ with the page as
+ * index.html, plus a double-click launcher (scripts/showcase/) so the team needs nothing installed.
+ */
+function showcaseBuild() {
+
+	return {
+		name: 'showcase-build',
+		apply: ( config, { command, mode } ) => command === 'build' && mode === 'showcase',
+		enforce: 'pre',
+		// ships no characters: the eye / teeth / blink map library (Models/Eyes, Teeth, Face) is per
+		// character, and an exported character file carries its own maps
+		transform( code, id ) {
+
+			if ( ! /[\\/]src[\\/]viewer[\\/](EyeMaps|TeethMaps|AnimatedMaps)\.js$/.test( id ) ) return null;
+			return code.replace( /import\.meta\.glob\(\s*'\.\.\/\.\.\/Models\/[^)]*\)/g, '{}' );
+
+		},
+		generateBundle() {
+
+			for ( const file of [ 'Start Showcase.bat', 'serve.ps1', 'README.txt' ] ) {
+
+				this.emitFile( { type: 'asset', fileName: file, source: fs.readFileSync( path.resolve( 'scripts/showcase', file ) ) } );
+
+			}
+
+		},
+		// Vite's HTML output lands after generateBundle: rename it once it is on disk
+		writeBundle( options ) {
+
+			const page = path.join( options.dir, 'showcase.html' );
+			if ( fs.existsSync( page ) ) fs.renameSync( page, path.join( options.dir, 'index.html' ) );
+
+		}
+	};
+
+}
+
+export default defineConfig( ( { mode } ) => ( {
+	plugins: [ settingsWriter(), videoWriter(), ktx2Encoder(), characterLibrary(), showcaseBuild() ],
 	// Models/*.glb are discovered with import.meta.glob and emitted as hashed assets.
 	assetsInclude: [ '**/*.glb', '**/*.gltf', '**/*.fbx' ],
-	build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
+	build: mode === 'showcase'
+		? { target: 'es2022', chunkSizeWarningLimit: 2000, outDir: 'dist-showcase', rollupOptions: { input: 'showcase.html' } }
+		: { target: 'es2022', chunkSizeWarningLimit: 2000 },
+	// KTX2Loader finds its Basis transcoder at new URL( '../libs/basis/…', import.meta.url ): served
+	// from node_modules/three it resolves; pre-bundled into .vite/deps it points nowhere (HTML fallback)
+	optimizeDeps: { exclude: [ 'three/addons/loaders/KTX2Loader.js' ] },
 	// polling: native file events are unreliable on some Windows / mapped drives
-	// Settings/ is written by the dev server itself: don't reload the page when it changes
-	server: { open: false, watch: { usePolling: true, interval: 300, ignored: [ '**/Settings/**' ] } }
-} );
+	// Settings/ and Video/Captures/ are written by the dev server itself: don't reload the page when they change
+	server: { open: false, watch: { usePolling: true, interval: 300, ignored: [ '**/Settings/**', '**/Video/Captures/**' ] } }
+} ) );

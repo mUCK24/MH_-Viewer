@@ -227,6 +227,11 @@ export class Studio {
 		this.rotation = 0; // degrees, rotates the whole rig + environment
 		this.center = new THREE.Vector3();
 		this.radius = 1;
+		// what the lights are placed around and aimed at: the character's head bone (followed every
+		// frame, see updateAim) or the centre of its bounds
+		this.aim = new THREE.Vector3();
+		this.aimMode = 'head'; // 'head' | 'body'
+		this.aimBone = null;
 		this.shadowMapSize = 4096;
 		this.shadowSoftness = 0.012; // penumbra width in meters
 		this.lightScale = 1; // "Light" slider: multiplies every preset light
@@ -313,8 +318,8 @@ export class Studio {
 
 	}
 
-	/** Fits lights, shadow frustum and floor to the character bounds. */
-	fit( box ) {
+	/** Fits lights, shadow frustum and floor to the character bounds; `headBone` (optional) is what the lights aim at. */
+	fit( box, headBone = null ) {
 
 		box.getCenter( this.center );
 		const size = box.getSize( new THREE.Vector3() );
@@ -322,6 +327,35 @@ export class Studio {
 		this.floorY = box.min.y;
 		this.floor.position.set( this.center.x, box.min.y + 0.0005, this.center.z );
 		this.floor.scale.setScalar( this.radius * 3 );
+		this.aimBone = headBone;
+		this.findAim( this.aim );
+		this.layout();
+
+	}
+
+	/** Lights aim at the head bone ('head', the default) or the centre of the character's bounds ('body'). */
+	setAimMode( mode ) {
+
+		this.aimMode = mode === 'body' ? 'body' : 'head';
+		this.findAim( this.aim );
+		this.layout();
+
+	}
+
+	findAim( out ) {
+
+		if ( this.aimMode === 'head' && this.aimBone ) return this.aimBone.getWorldPosition( out );
+		return out.copy( this.center );
+
+	}
+
+	/** Follows the head bone (animation, turntable): re-places the lights when it has moved. */
+	updateAim() {
+
+		if ( this.aimMode !== 'head' || ! this.aimBone ) return;
+		const p = this.findAim( _v );
+		if ( p.distanceToSquared( this.aim ) < 1e-10 ) return;
+		this.aim.copy( p );
 		this.layout();
 
 	}
@@ -431,8 +465,10 @@ export class Studio {
 		const u = light.userData;
 		const r = this.radius;
 		const reach = u.type === 'directional' ? 4 : u.reach;
-		this.getLightDirection( light, light.position ).multiplyScalar( r * reach ).add( this.center );
-		light.target?.position.copy( this.center );
+		this.getLightDirection( light, light.position ).multiplyScalar( r * reach ).add( this.aim );
+		light.target?.position.copy( this.aim );
+		// shadow frustums are centred on the aim point but must still hold the whole figure
+		const offset = this.aim.distanceTo( this.center );
 
 		const atDefault = u.type === 'directional' ? 1 : ( 4 * r ) ** 2; // candela giving the same light at 4 radii
 		light.intensity = u.enabled ? u.baseIntensity * this.lightScale * atDefault : 0;
@@ -451,16 +487,16 @@ export class Studio {
 			const size = light.shadow.mapSize.x;
 			if ( light.isDirectionalLight ) {
 
-				const half = r * 1.15;
+				const half = r * 1.15 + offset;
 				cam.left = - half; cam.right = half; cam.top = half; cam.bottom = - half;
-				cam.near = r; cam.far = r * 8;
+				cam.near = Math.max( 0.01, r - offset ); cam.far = r * 8 + offset;
 				// PCF radius is in texels; keep the penumbra a constant physical size
 				light.shadow.radius = this.shadowSoftness * size / ( 2 * half );
 
 			} else {
 
-				cam.near = Math.max( 0.01, r * ( reach - 1.5 ) );
-				cam.far = r * ( reach + 2 );
+				cam.near = Math.max( 0.01, r * ( reach - 1.5 ) - offset );
+				cam.far = r * ( reach + 2 ) + offset;
 				// texels per metre at the character: map size / (frustum width there)
 				const width = 2 * r * reach * Math.tan( light.isSpotLight ? light.angle : Math.PI / 4 );
 				light.shadow.radius = this.shadowSoftness * size / Math.max( width, 1e-3 );
@@ -504,7 +540,7 @@ export class Studio {
 	/** Moves a light to a world position: its direction from the character, and for point / spot lights its distance. */
 	setLightFromPoint( light, point ) {
 
-		const d = _v.copy( point ).sub( this.center );
+		const d = _v.copy( point ).sub( this.aim );
 		const len = d.length();
 		if ( len < 1e-5 ) return;
 		d.divideScalar( len );

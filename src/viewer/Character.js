@@ -6,10 +6,14 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { upgradeCharacter } from './materials/CharacterMaterials.js';
 import { DEFAULTS } from './defaults.js';
 import { HeadMaps } from './HeadMaps.js';
+import { addBlinkNormals } from './BlinkNormals.js';
 import { retargetClip } from './Retarget.js';
 import { prepareMultiInfluence, installMultiInfluenceSkinning } from './skinning/MultiInfluenceSkinning.js';
+import { readPack } from './CharacterPack.js';
 
 installMultiInfluenceSkinning();
+
+const clipSources = new Map(); // animation url -> Promise<{ srcRoot, clip }> (Character.loadClipSource)
 
 /**
  * Expression presets. Keys are matched as suffixes against morph target names, so they
@@ -41,10 +45,11 @@ export class Character {
 		this.bonesRest = new Map();
 		this._blink = { next: 2, t: - 1 };
 		this._gaze = { next: 1, x: 0, y: 0, tx: 0, ty: 0 };
+		this.random = Math.random; // blinks / saccades; a recording swaps in a seeded one (resetIdle)
 
 		// decoders are bundled from three/examples/jsm/libs (self-hosted, no CDN)
 		const draco = new DRACOLoader();
-		const ktx2 = new KTX2Loader();
+		const ktx2 = new KTX2Loader(); // finds its transcoder by import.meta.url (not pre-bundled, see vite.config.js)
 		this.loader = new GLTFLoader().setDRACOLoader( draco ).setMeshoptDecoder( MeshoptDecoder );
 		this.ktx2 = ktx2;
 		this.ktx2Ready = false;
@@ -62,7 +67,10 @@ export class Character {
 		}
 
 		const gltf = await this.loader.loadAsync( url, ( e ) => onProgress?.( e.total ? e.loaded / e.total : 0 ) );
+		// a character file (CharacterPack.js) brings its own grooms, eye / teeth maps and look
+		const pack = await readPack( gltf.parser );
 		this.dispose();
+		this.pack = pack;
 
 		const root = gltf.scene;
 		root.name = 'Character';
@@ -82,6 +90,8 @@ export class Character {
 		} );
 
 		const summary = upgradeCharacter( root, { maxAnisotropy: this.renderer.getMaxAnisotropy?.() ?? 8 } );
+		// normals for the blink morphs (the exports have none): closed lids otherwise shade dark
+		root.traverse( ( o ) => o.isMesh && o.material?.isSkinMaterial && addBlinkNormals( o ) );
 
 		this.root = root;
 		this.normalizeUnits();
@@ -113,29 +123,52 @@ export class Character {
 		const key = entry.url;
 		if ( this.clipCache.has( key ) ) return this.clipCache.get( key );
 
-		const fileName = entry.fileName ?? entry.url;
-		let srcRoot;
-		if ( /\.fbx$/i.test( fileName.split( '?' )[ 0 ] ) ) {
-
-			const { FBXLoader } = await import( 'three/addons/loaders/FBXLoader.js' );
-			srcRoot = await new FBXLoader().loadAsync( entry.url );
-
-		} else {
-
-			const gltf = await this.loader.loadAsync( entry.url );
-			srcRoot = gltf.scene;
-			srcRoot.animations = gltf.animations;
-
-		}
-
-		const clip = srcRoot.animations[ 0 ];
-		if ( ! clip ) throw new Error( 'No animation found in ' + entry.name );
+		const { srcRoot, clip } = await this.loadClipSource( entry );
+		if ( ! this.root ) throw new Error( 'Character unloaded while its animation loaded' );
 
 		// retarget against the bind pose; the mixer re-poses the skeleton on the next frame
 		this.applyRestPose();
 		const retargeted = retargetClip( srcRoot, clip, this.root, { name: entry.name } );
 		this.clipCache.set( key, retargeted );
 		return retargeted;
+
+	}
+
+	/**
+	 * The animation file as loaded ({ srcRoot, clip }), before retargeting. Kept for the whole
+	 * session and shared by every character: only the cheap retarget (~15 ms) runs per character,
+	 * not the file parse (an FBX idle took seconds). Safe to call early to start the download.
+	 */
+	loadClipSource( entry ) {
+
+		let source = clipSources.get( entry.url );
+		if ( source ) return source;
+
+		source = ( async () => {
+
+			const fileName = entry.fileName ?? entry.url;
+			let srcRoot;
+			if ( /\.fbx$/i.test( fileName.split( '?' )[ 0 ] ) ) {
+
+				const { FBXLoader } = await import( 'three/addons/loaders/FBXLoader.js' );
+				srcRoot = await new FBXLoader().loadAsync( entry.url );
+
+			} else {
+
+				const gltf = await this.loader.loadAsync( entry.url );
+				srcRoot = gltf.scene;
+				srcRoot.animations = gltf.animations;
+
+			}
+
+			const clip = srcRoot.animations[ 0 ];
+			if ( ! clip ) throw new Error( 'No animation found in ' + entry.name );
+			return { srcRoot, clip };
+
+		} )();
+		clipSources.set( entry.url, source );
+		source.catch( () => clipSources.delete( entry.url ) ); // a failed load may be retried
+		return source;
 
 	}
 
@@ -438,6 +471,21 @@ export class Character {
 
 	}
 
+	/**
+	 * Puts the procedural face idle (blinks, saccades) and the body clip at a known state, so two
+	 * recordings of a shot (Recorder.js) animate identically: `random` drives the blink / gaze
+	 * timing, `time` is the body clip's start (seconds; a synced face animation follows it).
+	 */
+	resetIdle( random = Math.random, time = 0 ) {
+
+		this.random = random;
+		this._blink = { next: 2, t: - 1 };
+		this._gaze = { next: 1, x: 0, y: 0, tx: 0, ty: 0 };
+		for ( const [ key, v ] of Object.entries( this.expressionTarget ) ) this.expression[ key ] = v;
+		if ( this.action ) this.mixer.setTime( time );
+
+	}
+
 	update( dt, t ) {
 
 		if ( ! this.root ) return;
@@ -563,8 +611,8 @@ export class Character {
 		if ( b.next <= 0 && b.t < 0 ) {
 
 			b.t = 0;
-			b.next = 2 + Math.random() * 4;
-			if ( Math.random() < 0.15 ) b.next = 0.35;
+			b.next = 2 + this.random() * 4;
+			if ( this.random() < 0.15 ) b.next = 0.35;
 
 		}
 
@@ -585,9 +633,9 @@ export class Character {
 		g.next -= dt;
 		if ( g.next <= 0 ) {
 
-			g.next = 0.6 + Math.random() * 2.2;
-			g.tx = ( Math.random() - 0.5 ) * 0.35;
-			g.ty = ( Math.random() - 0.5 ) * 0.2;
+			g.next = 0.6 + this.random() * 2.2;
+			g.tx = ( this.random() - 0.5 ) * 0.35;
+			g.ty = ( this.random() - 0.5 ) * 0.2;
 
 		}
 

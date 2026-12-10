@@ -5,12 +5,48 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
  * 3D handles for the studio lights (Look > Lights): a coloured ball per light and a move gizmo on
  * the selected one. Directional lights only have a direction, so their balls sit on a sphere around
  * the character and settle back onto it after a drag. Point and spot lights sit where the ball is,
- * so a drag also sets how far they are (closer = brighter). Click a ball to select it.
+ * so a drag also sets how far they are (closer = brighter). Click a ball to select it. Spot lights
+ * also show their cone: the outer ring is where the light ends, the inner one where the soft edge
+ * (Cone edge) starts, reaching a little past the character.
  *
  * Drawn in its own overlay scene after the post-processing, so the handles are never blurred,
  * shaded or hidden behind the character, and add nothing to the render passes.
  */
 const _v = new THREE.Vector3();
+
+/**
+ * Line segments of a unit-length cone along +Z (apex at the origin): the outer ring at the cone
+ * angle, the inner ring where the penumbra starts (three: full light inside angle × (1 − penumbra)),
+ * a mid ring and eight edge lines.
+ */
+function coneGeometry( angle, penumbra ) {
+
+	const pts = [];
+	const ring = ( z, r, n = 64 ) => {
+
+		for ( let i = 0; i < n; i ++ ) {
+
+			const a0 = i / n * Math.PI * 2, a1 = ( i + 1 ) / n * Math.PI * 2;
+			pts.push( Math.cos( a0 ) * r, Math.sin( a0 ) * r, z, Math.cos( a1 ) * r, Math.sin( a1 ) * r, z );
+
+		}
+
+	};
+
+	const outer = Math.tan( angle );
+	ring( 1, outer );
+	if ( penumbra > 0.01 ) ring( 1, Math.tan( angle * ( 1 - penumbra ) ), 48 );
+	ring( 0.5, outer * 0.5, 40 );
+	for ( let i = 0; i < 8; i ++ ) {
+
+		const a = i / 8 * Math.PI * 2;
+		pts.push( 0, 0, 0, Math.cos( a ) * outer, Math.sin( a ) * outer, 1 );
+
+	}
+
+	return new THREE.BufferGeometry().setAttribute( 'position', new THREE.Float32BufferAttribute( pts, 3 ) );
+
+}
 
 export class LightGizmo {
 
@@ -90,7 +126,7 @@ export class LightGizmo {
 
 	}
 
-	/** Distance of the handles from the character's centre. */
+	/** Distance of the handles from the point the lights aim at. */
 	get handleDistance() {
 
 		return this.studio.radius * 1.2;
@@ -102,7 +138,7 @@ export class LightGizmo {
 
 		const item = this.items.get( light );
 		if ( ! item ) return;
-		if ( light.userData.type === 'directional' ) this.studio.getLightDirection( light, item.ball.position ).multiplyScalar( this.handleDistance ).add( this.studio.center );
+		if ( light.userData.type === 'directional' ) this.studio.getLightDirection( light, item.ball.position ).multiplyScalar( this.handleDistance ).add( this.studio.aim );
 		else item.ball.position.copy( light.position );
 
 	}
@@ -119,6 +155,7 @@ export class LightGizmo {
 			item.ball.material.dispose();
 			item.line.geometry.dispose();
 			item.line.material.dispose();
+			this.removeCone( item );
 			this.items.delete( light );
 
 		}
@@ -153,12 +190,56 @@ export class LightGizmo {
 			const pos = item.line.geometry.attributes.position;
 			pos.setXYZ( 0, item.ball.position.x, item.ball.position.y, item.ball.position.z );
 			// a short stub pointing at the character, so the lines stay off the face
-			const end = _v.lerpVectors( item.ball.position, this.studio.center, 0.35 );
+			const end = _v.lerpVectors( item.ball.position, this.studio.aim, 0.35 );
 			pos.setXYZ( 1, end.x, end.y, end.z );
 			pos.needsUpdate = true;
 			item.line.geometry.computeBoundingSphere();
+			item.line.visible = ! light.isSpotLight; // the cone shows the direction instead
+
+			if ( light.isSpotLight ) this.updateCone( item, light, c, isSelected );
+			else this.removeCone( item );
 
 		}
+
+	}
+
+	/** Wireframe cone of a spot light, from the light to just past the character. */
+	updateCone( item, light, color, isSelected ) {
+
+		const key = light.angle.toFixed( 4 ) + '|' + light.penumbra.toFixed( 3 );
+		if ( ! item.cone ) {
+
+			item.cone = new THREE.LineSegments( new THREE.BufferGeometry(),
+				new THREE.LineBasicMaterial( { toneMapped: false, depthTest: false, transparent: true } ) );
+			this.handles.add( item.cone );
+
+		}
+
+		if ( item.coneKey !== key ) {
+
+			item.cone.geometry.dispose();
+			item.cone.geometry = coneGeometry( light.angle, light.penumbra );
+			item.coneKey = key;
+
+		}
+
+		const cone = item.cone;
+		cone.position.copy( light.position );
+		cone.lookAt( this.studio.aim );
+		cone.scale.setScalar( light.position.distanceTo( this.studio.aim ) * 1.15 );
+		cone.material.color.copy( color );
+		cone.material.opacity = ( isSelected ? 0.85 : 0.3 ) * ( light.userData.enabled ? 1 : 0.4 );
+
+	}
+
+	removeCone( item ) {
+
+		if ( ! item.cone ) return;
+		this.handles.remove( item.cone );
+		item.cone.geometry.dispose();
+		item.cone.material.dispose();
+		item.cone = null;
+		item.coneKey = null;
 
 	}
 

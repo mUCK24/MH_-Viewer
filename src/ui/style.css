@@ -120,3 +120,7 @@ button:disabled { opacity: .4; cursor: default; }
 .map-pick { display: flex; gap: 6px; min-width: 0; }
 .map-pick select { flex: 1; min-width: 0; }
 .map-pick button { padding: 5px 9px; background: rgba(255,255,255,.06); font-size: 12px; white-space: nowrap; }
+.mode-switch { display: flex; gap: 2px; padding: 3px; background: var(--glass); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 9px; }
+.mode-switch button { padding: 5px 10px; font-size: 12px; border-radius: 6px; color: var(--muted); background: none; }
+.mode-switch button.active { color: var(--text); background: rgba(255,255,255,.1); }
+body.testing .mode-switch button.active { color: #16171a; background: var(--accent); }

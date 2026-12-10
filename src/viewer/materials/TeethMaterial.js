@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { PhysicalLightingModel } from 'three/webgpu';
 import {
 	texture, uniform, float, vec3, vec4, mix, smoothstep, max, min, luminance, positionGeometry, normalView, positionViewDirection,
-	uv, select, diffuseContribution, BRDF_Lambert
+	uv, select, diffuseContribution, BRDF_Lambert, normalViewGeometry
 } from 'three/tsl';
 
 /**
@@ -22,6 +22,7 @@ import {
  */
 export const teethParams = {
 	brightness: uniform( 1 ),
+	teethBrightness: uniform( 1 ), // the teeth alone (not gums / tongue); also on Unreal's baked maps
 	whiteness: uniform( 0.4 ), // enamel towards a clean ivory (0 = as painted)
 	gloss: uniform( 0.5 ), // 0 = matte, 1 = wet
 	mouthShadow: uniform( 0.85 ), // darkness at the back of the mouth (0 = none)
@@ -102,8 +103,9 @@ export class TeethMaterial extends THREE.MeshPhysicalNodeMaterial {
 	/**
 	 * @param {object} params MeshPhysicalMaterial parameters (from the glTF material)
 	 * @param {THREE.BufferGeometry} geometry the mouth mesh (its rest pose sets the cavity depth)
+	 * @param {object} [maps] Unreal's baked teeth maps { color, normal, srm } (TeethMaps.js)
 	 */
-	constructor( params, geometry ) {
+	constructor( params, geometry, maps = null ) {
 
 		super( params );
 		this.isTeethMaterial = true;
@@ -126,6 +128,15 @@ export class TeethMaterial extends THREE.MeshPhysicalNodeMaterial {
 		const open = smoothstep( 0, 0.45, depth ).oneMinus().pow( 1.5 );
 		const cavity = mix( float( 1 ), open.mul( 0.94 ).add( 0.06 ), P.mouthShadow );
 
+		this.sourceParams = params;
+		this.ior = 1.5;
+		if ( maps ) {
+
+			this.setupUnrealMaps( maps, params, cavity, open );
+			return;
+
+		}
+
 		const base = params.map ? texture( params.map ).rgb : vec3( 0.8 );
 		const hi = max( base.r, max( base.g, base.b ) ), lo = min( base.r, min( base.g, base.b ) );
 		// enamel: pale, unsaturated and warm-neutral (g close to r); pale gum patches are pink (linear g / r ~0.5, teeth ~0.75)
@@ -138,7 +149,8 @@ export class TeethMaterial extends THREE.MeshPhysicalNodeMaterial {
 		const tongueLight = mix( float( 1 ), P.tongueBrightness.mul( mix( float( 1 ), float( 0.5 ), P.tongueShadow ) ), tongue );
 
 		const whitened = mix( base, vec3( IVORY.r, IVORY.g, IVORY.b ).mul( luminance( base ).div( 0.45 ).clamp( 0.3, 1.2 ) ), P.whiteness.mul( enamel ) );
-		this.colorNode = vec4( whitened.mul( P.brightness ).mul( cavity ).mul( tongueLight ).clamp( 0, 1 ), 1 );
+		const teethLight = mix( float( 1 ), P.teethBrightness, enamel );
+		this.colorNode = vec4( whitened.mul( P.brightness ).mul( teethLight ).mul( cavity ).mul( tongueLight ).clamp( 0, 1 ), 1 );
 		this.soft = enamel.oneMinus();
 
 		// enamel: satin, gums: moist, tongue: wet with rough papillae; reflections fade into the cavity
@@ -155,7 +167,51 @@ export class TeethMaterial extends THREE.MeshPhysicalNodeMaterial {
 		const spec = mix( mix( 0.15, 0.6, enamel ), tongueSpec, tongue );
 		this.specularIntensityNode = cavity.mul( cavity ).mul( lips ).mul( mix( 1, facing, P.mouthShadow ) ).mul( spec );
 		this.aoNode = cavity.mul( lips ).mul( mix( float( 1 ), float( 0.6 ), tongue.mul( P.tongueShadow ) ) );
-		this.ior = 1.5;
+
+	}
+
+	/**
+	 * Unreal's M_teeth_unified in its baked mode (MI_Teeth_Baked), from the character's own maps
+	 * (TeethMaps.js): T_Teeth_BC (colour with the mouth occlusion baked in), T_Teeth_N (DirectX) and
+	 * T_Teeth_SRM (R specular, G roughness; B carries T_Teeth_Masks_001's teeth mask).
+	 *
+	 * - Specular = SRM.R (Unreal F0 = 0.08 · specular, so specularIntensity = 2 · R at ior 1.5),
+	 *   times Unreal's "Dim Reflections": the reflection of the view about the vertex normal must
+	 *   point back towards the camera, smoothstep( 0, 0.05, 2 (N·V)² − 1 ), so faces turned more
+	 *   than ~45° away (seen behind the lips) lose their highlight.
+	 * - Roughness = SRM.G.
+	 * - Subsurface profile (SSP_teeth_unified) on the soft tissue only: the wrap scatter of the
+	 *   painted path on 1 − teeth mask.
+	 * - Unreal has occlusion from the lips for the sky light; here the cavity depth still fades the
+	 *   environment light (Mouth shadow). Teeth bright scales the teeth; the other sliders, tuned
+	 *   for the painted atlas, don't apply.
+	 */
+	setupUnrealMaps( maps, params, cavity, open ) {
+
+		const P = teethParams;
+		const srm = texture( maps.srm );
+		this.map = maps.color;
+		this.color.set( 1, 1, 1 );
+		// Teeth bright scales the teeth (Unreal's teeth mask) only
+		this.colorNode = vec4( texture( maps.color ).rgb.mul( mix( float( 1 ), P.teethBrightness, srm.b ) ).clamp( 0, 1 ), 1 );
+		this.soft = srm.b.oneMinus().mul( 0.6 );
+
+		this.roughnessNode = srm.g;
+		this.metalnessNode = float( 0 );
+		this.roughnessMap = this.metalnessMap = null;
+
+		// the glTF normal map is OpenGL (green down the glTF uv): Unreal's is DirectX
+		this.normalMap = maps.normal;
+		this.normalScale = ( params.normalScale ?? new THREE.Vector2( 1, 1 ) ).clone();
+		this.normalScale.y *= - 1;
+
+		const NV = normalViewGeometry.dot( positionViewDirection );
+		const dim = smoothstep( 0, 0.05, NV.mul( NV ).mul( 2 ).sub( 1 ) );
+		this.specularIntensityNode = srm.r.mul( 2 ).mul( dim ).mul( cavity );
+		this.specularColorNode = vec3( 1 );
+		// the baked colour carries Unreal's mouth occlusion for direct light; the environment also
+		// fades with the depth (the lips occlude it), less than on the painted atlas
+		this.aoNode = mix( float( 1 ), open.mul( 0.85 ).add( 0.15 ), P.mouthShadow );
 
 	}
 
