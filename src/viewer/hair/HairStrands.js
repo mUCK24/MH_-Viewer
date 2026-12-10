@@ -125,7 +125,39 @@ export function parseHair( buffer ) {
 	}
 
 	const widths = new Uint16Array( buffer, o, count );
-	return { count, points, min, max, maxWidth, target, positions, rootUV, widths };
+	o += align4( count * 2 );
+
+	// simulation guides (scripts/lib/hairguides.mjs): guide polylines in the same quantised bbox,
+	// the 3 guides each strand follows and their weights (the third is 255 - w0 - w1)
+	let guides = null;
+	if ( flags & 2 ) {
+
+		const guideCount = dv.getUint32( o, true ), guidePoints = dv.getUint32( o + 4, true );
+		o += 8;
+		const guidePositions = new Uint16Array( buffer, o, guideCount * guidePoints * 3 );
+		o += align4( guideCount * guidePoints * 6 );
+		const strandGuides = new Uint16Array( buffer, o, count * 3 );
+		o += align4( count * 6 );
+		const strandWeights = new Uint8Array( buffer, o, count * 2 );
+		guides = { count: guideCount, points: guidePoints, positions: guidePositions, strandGuides, strandWeights };
+
+	}
+
+	return { count, points, min, max, maxWidth, target, positions, rootUV, widths, guides };
+
+}
+
+/**
+ * The parsed guide sections as kept after load (the file buffer is released): guide points in
+ * file meters, and copies of the per-strand guide indices and weights. Null without guides.
+ */
+function decodeGuides( hair, size ) {
+
+	const g = hair.guides;
+	if ( ! g ) return null;
+	const positions = new Float32Array( g.positions.length );
+	for ( let i = 0; i < positions.length; i ++ ) positions[ i ] = hair.min[ i % 3 ] + g.positions[ i ] / 65535 * size[ i % 3 ];
+	return { count: g.count, points: g.points, positions, strandGuides: g.strandGuides.slice(), strandWeights: g.strandWeights.slice() };
 
 }
 
@@ -659,6 +691,9 @@ export class HairStrands {
 		this._bind = null;
 		this._face = null;
 		this._deform = null;
+		// simulation guides debug view (scripts/lib/hairguides.mjs), drawn over the finished frame
+		this.showGuides = false;
+		this._guideView = null;
 		this.brows = facial ? null : new HairStrands( viewer, { kind: 'brows', params: browParams } );
 		this.lashes = facial ? null : new HairStrands( viewer, { kind: 'lashes', params: lashStrandParams } );
 		this.beard = facial ? null : new HairStrands( viewer, { kind: 'beard', params: beardParams } );
@@ -875,9 +910,10 @@ export class HairStrands {
 		mesh.visible = this.enabled && ! this.renderHidden;
 		mesh.updateMatrixWorld( true );
 		this.mesh = mesh;
-		// keep only what LOD / stats / deformation need: the file payload is released
-		this.hair = { count: hair.count, points: hair.points, min: hair.min, max: hair.max, maxWidth: hair.maxWidth, target: hair.target, centre: hair.centre };
+		// keep only what LOD / stats / deformation / simulation need: the file payload is released
+		this.hair = { count: hair.count, points: hair.points, min: hair.min, max: hair.max, maxWidth: hair.maxWidth, target: hair.target, centre: hair.centre, guides: decodeGuides( hair, qs ) };
 		this._deform = deform;
+		if ( this.showGuides ) this._buildGuideView();
 		this._syncCards();
 		this.current = entry;
 		this.drawn = hair.count;
@@ -1093,9 +1129,84 @@ export class HairStrands {
 		this._buffers = null;
 		this._deform?.texture.dispose();
 		this._deform = null;
+		this._disposeGuideView();
 		this.mesh = null;
 		this.hair = null;
 		this._syncCards();
+
+	}
+
+	/** Shows the simulation guides as coloured lines over the frame (grooms that have guides). */
+	setShowGuides( v ) {
+
+		this.showGuides = v;
+		if ( v && this.hair?.guides && ! this._guideView ) this._buildGuideView();
+		if ( ! v ) this._disposeGuideView();
+
+	}
+
+	_buildGuideView() {
+
+		const g = this.hair?.guides;
+		if ( ! g || ! this._bind ) return;
+		const { count: G, points: GP, positions } = g;
+		const segs = G * ( GP - 1 );
+		const pos = new Float32Array( segs * 6 ), col = new Float32Array( segs * 6 );
+		const c = new THREE.Color();
+		let o = 0;
+		for ( let k = 0; k < G; k ++ ) {
+
+			// distinct, bright colour per guide (golden-angle hues), darker at the root
+			const hue = ( k * 0.618034 ) % 1;
+			for ( let i = 0; i < GP - 1; i ++ ) for ( let e = 0; e < 2; e ++, o += 3 ) {
+
+				const p = ( k * GP + i + e ) * 3;
+				pos.set( positions.subarray( p, p + 3 ), o );
+				c.setHSL( hue, 0.9, 0.35 + 0.3 * ( i + e ) / ( GP - 1 ) );
+				col.set( [ c.r, c.g, c.b ], o );
+
+			}
+
+		}
+
+		const geometry = new THREE.BufferGeometry();
+		geometry.setAttribute( 'position', new THREE.BufferAttribute( pos, 3 ) );
+		geometry.setAttribute( 'color', new THREE.BufferAttribute( col, 3 ) );
+		const lines = new THREE.LineSegments( geometry, new THREE.LineBasicMaterial( { vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: 0.9 } ) );
+		lines.name = 'HairGuides';
+		lines.matrixAutoUpdate = false;
+		lines.matrixWorldAutoUpdate = false;
+		lines.frustumCulled = false;
+		const scene = new THREE.Scene();
+		scene.add( lines );
+		this._guideView = { scene, lines };
+
+	}
+
+	_disposeGuideView() {
+
+		if ( ! this._guideView ) return;
+		this._guideView.lines.geometry.dispose();
+		this._guideView.lines.material.dispose();
+		this._guideView = null;
+
+	}
+
+	/**
+	 * Draws the guide view straight onto the finished frame (after post-processing, like the light
+	 * gizmo), following the head bone.
+	 */
+	renderOverlay( camera, renderer ) {
+
+		const view = this._guideView;
+		if ( ! view || ! this.mesh?.visible ) return;
+		view.lines.matrixWorld.multiplyMatrices( this._bind.head.matrixWorld, this._bind.offset );
+		const { autoClear, toneMapping, outputColorSpace } = renderer;
+		renderer.autoClear = false;
+		renderer.toneMapping = THREE.NoToneMapping;
+		renderer.outputColorSpace = THREE.ColorManagement.workingColorSpace;
+		renderer.render( view.scene, camera );
+		Object.assign( renderer, { autoClear, toneMapping, outputColorSpace } );
 
 	}
 
@@ -1173,7 +1284,7 @@ export class HairStrands {
 	get stats() {
 
 		const h = this.hair;
-		return h ? { name: this.current?.name, strands: h.count, points: h.points, drawn: this.drawn, segments: this.drawn * ( h.points - 1 ) } : null;
+		return h ? { name: this.current?.name, strands: h.count, points: h.points, drawn: this.drawn, segments: this.drawn * ( h.points - 1 ), guides: h.guides?.count ?? 0 } : null;
 
 	}
 

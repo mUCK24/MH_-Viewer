@@ -134,6 +134,25 @@ node scripts/groom2hair.mjs Mustache_S_ChinStrap.ucurves --fit Models/Source/Cin
 The fit matches roots against the whole head mesh except the bottom of the neck (earlier versions
 used only the upper 45 %, which missed chins and beards).
 
+### Simulation guides (scalp hair)
+
+Scalp grooms carry simulation guides (`claude/GROOM_SIM_PLAN.md`, phase 1): about 1 strand in 75
+becomes a guide, resampled to 16 points, and every strand stores the 3 guides it follows and their
+weights (`scripts/lib/hairguides.mjs`; format in `scripts/lib/hairfile.mjs`, flag bit 1). Guides are
+picked by k-means on each strand's root and shape, so neighbours that part or curl apart get
+different guides. Files grow about 6 %; older viewers ignore the extra sections.
+
+```bash
+# existing files, in place (strands kept byte for byte; --force recomputes)
+node scripts/hair-guides.mjs Hair/Hair_*.hair
+# new grooms: add --guides auto (or a count) to the groom2hair command
+node scripts/groom2hair.mjs Hair_S_SweptUp.ucurves --fit Models/Realestate_Groom.glb --align-only --points 24 --guides auto -o Hair/Hair_S_SweptUp_Realestate.hair
+```
+
+Leave facial grooms without guides (they follow the blendshapes, not a simulation). Panel → Hair →
+Show sim guides draws them over the frame, one colour each (no depth test: guides on the far side
+of the head show through).
+
 ## What each Blueprint uses (character manifest)
 
 `scripts/ue_character_manifest.py` reads every `BP_<C>` of AS_MH (one headless run, ~1 min of

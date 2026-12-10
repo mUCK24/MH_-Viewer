@@ -13,14 +13,21 @@
  *   16  float32  bboxMin[3]   (m)
  *   28  float32  bboxMax[3]   (m)
  *   40  float32  maxWidth     (m)
- *   44  uint32   flags        (bit 0: root UVs present)
+ *   44  uint32   flags        (bit 0: root UVs present, bit 1: simulation guides present)
  *   48  uint32   nameBytes    (utf-8 target model name, '' = any model), padded to 4
  *   ..  uint16   positions[strandCount * pointsPerStrand * 3]  unorm, relative to the bbox
  *   ..  uint16   rootUV[strandCount * 2]                       unorm 0..1 (when flag bit 0)
  *   ..  uint16   width[strandCount]                            unorm, relative to maxWidth
+ *   when flag bit 1 (simulation guides, scripts/lib/hairguides.mjs):
+ *   ..  uint32   guideCount
+ *   ..  uint32   guidePoints  (every guide is resampled to this count)
+ *   ..  uint16   guidePositions[guideCount * guidePoints * 3]  unorm, relative to the bbox
+ *   ..  uint16   strandGuides[strandCount * 3]                 the 3 guides each strand follows
+ *   ..  uint8    strandWeights[strandCount * 2]                unorm; the third is 255 - w0 - w1
  *
  * Strands are stored in a shuffled order, so any prefix is a uniform subsample: the runtime
- * implements strand-decimation LOD by drawing only the first N strands.
+ * implements strand-decimation LOD by drawing only the first N strands. Every per-strand section
+ * follows that same order; guide indices point into the (unshuffled) guide list.
  */
 
 import fs from 'node:fs';
@@ -84,13 +91,102 @@ export function resample( pts, count ) {
 
 }
 
+export const FLAG_ROOT_UV = 1;
+export const FLAG_GUIDES = 2;
+
+/**
+ * The guide sections (see the layout above), for strands already in file order.
+ * @param {{ points: number, strands: Float32Array[], strandGuides: Uint16Array, strandWeights: Float32Array }} guides
+ *   strands: guide polylines (meters); strandGuides / strandWeights: 3 per strand, file order.
+ * @param {number[]} min bbox min (m)
+ * @param {number[]} size bbox size (m)
+ */
+export function encodeGuides( guides, min, size ) {
+
+	const { points, strands, strandGuides, strandWeights } = guides;
+	const G = strands.length, n = strandGuides.length / 3;
+	const posBytes = align4( G * points * 6 );
+	const idxBytes = align4( n * 6 );
+	const wBytes = align4( n * 2 );
+	const buf = Buffer.alloc( 8 + posBytes + idxBytes + wBytes );
+	buf.writeUInt32LE( G, 0 );
+	buf.writeUInt32LE( points, 4 );
+	let o = 8;
+	for ( const g of strands ) for ( let i = 0; i < points * 3; i ++, o += 2 ) {
+
+		const c = i % 3;
+		buf.writeUInt16LE( Math.round( Math.min( 1, Math.max( 0, ( g[ i ] - min[ c ] ) / size[ c ] ) ) * 65535 ), o );
+
+	}
+
+	o = 8 + posBytes;
+	for ( let i = 0; i < n * 3; i ++, o += 2 ) buf.writeUInt16LE( strandGuides[ i ], o );
+	o = 8 + posBytes + idxBytes;
+	for ( let s = 0; s < n; s ++, o += 2 ) {
+
+		// unorm8, rounded so that w0 + w1 <= 255 (the third weight is the remainder)
+		const w0 = Math.round( strandWeights[ s * 3 ] * 255 );
+		const w1 = Math.min( 255 - w0, Math.round( strandWeights[ s * 3 + 1 ] * 255 ) );
+		buf.writeUInt8( w0, o );
+		buf.writeUInt8( w1, o + 1 );
+
+	}
+
+	return buf;
+
+}
+
+/**
+ * Reads a .hair file (Buffer). Strands stay quantised; `strands()` decodes them to meters.
+ * `bodyBytes` is where the guide sections start (the end of the widths).
+ */
+export function readHair( buf ) {
+
+	if ( buf.toString( 'ascii', 0, 4 ) !== HAIR_MAGIC ) throw new Error( 'Not a .hair file' );
+	const count = buf.readUInt32LE( 8 ), points = buf.readUInt32LE( 12 );
+	const min = [ 0, 1, 2 ].map( ( c ) => buf.readFloatLE( 16 + c * 4 ) );
+	const max = [ 0, 1, 2 ].map( ( c ) => buf.readFloatLE( 28 + c * 4 ) );
+	const flags = buf.readUInt32LE( 44 );
+	const nameBytes = buf.readUInt32LE( 48 );
+	const target = buf.toString( 'utf8', 52, 52 + nameBytes );
+	const posStart = 52 + align4( nameBytes );
+	const bodyBytes = posStart + align4( count * points * 6 ) + ( flags & FLAG_ROOT_UV ? align4( count * 4 ) : 0 ) + align4( count * 2 );
+	const size = max.map( ( v, c ) => Math.max( v - min[ c ], 1e-6 ) );
+	const strands = () => {
+
+		const out = [];
+		for ( let s = 0; s < count; s ++ ) {
+
+			const a = new Float32Array( points * 3 );
+			for ( let i = 0; i < points * 3; i ++ ) a[ i ] = min[ i % 3 ] + buf.readUInt16LE( posStart + ( s * points * 3 + i ) * 2 ) / 65535 * size[ i % 3 ];
+			out.push( a );
+
+		}
+
+		return out;
+
+	};
+
+	let guides = null;
+	if ( flags & FLAG_GUIDES ) {
+
+		const G = buf.readUInt32LE( bodyBytes ), GP = buf.readUInt32LE( bodyBytes + 4 );
+		guides = { count: G, points: GP };
+
+	}
+
+	return { count, points, min, max, size, flags, target, bodyBytes, strands, guides };
+
+}
+
 /**
  * Writes a .hair file.
  * @param {string} file
- * @param {{ strands: Float32Array[], widths: number[], rootUVs?: number[][], points: number, target?: string, seed?: number }} groom
+ * @param {{ strands: Float32Array[], widths: number[], rootUVs?: number[][], points: number, target?: string, seed?: number, guides?: object }} groom
  *   strands: resampled polylines (meters, glTF character space), root first.
+ *   guides: optional simulation guides (hairguides.mjs pickGuides), per strand in input order.
  */
-export function writeHair( file, { strands, widths, rootUVs = null, points, target = '', seed = 7 } ) {
+export function writeHair( file, { strands, widths, rootUVs = null, points, target = '', seed = 7, guides = null } ) {
 
 	const count = strands.length;
 	const order = [ ...Array( count ).keys() ];
@@ -119,7 +215,22 @@ export function writeHair( file, { strands, widths, rootUVs = null, points, targ
 	const posBytes = align4( count * points * 3 * 2 );
 	const uvBytes = rootUVs ? align4( count * 4 ) : 0;
 	const widthBytes = align4( count * 2 );
-	const buf = Buffer.alloc( headerBytes + posBytes + uvBytes + widthBytes );
+	let guideSection = null;
+	if ( guides ) {
+
+		// per-strand sections in the shuffled file order
+		const strandGuides = new Uint16Array( count * 3 ), strandWeights = new Float32Array( count * 3 );
+		order.forEach( ( si, k ) => {
+
+			strandGuides.set( guides.strandGuides.subarray( si * 3, si * 3 + 3 ), k * 3 );
+			strandWeights.set( guides.strandWeights.subarray( si * 3, si * 3 + 3 ), k * 3 );
+
+		} );
+		guideSection = encodeGuides( { ...guides, strandGuides, strandWeights }, min, size );
+
+	}
+
+	const buf = Buffer.alloc( headerBytes + posBytes + uvBytes + widthBytes + ( guideSection?.length ?? 0 ) );
 
 	buf.write( HAIR_MAGIC, 0, 'ascii' );
 	buf.writeUInt32LE( HAIR_VERSION, 4 );
@@ -133,7 +244,7 @@ export function writeHair( file, { strands, widths, rootUVs = null, points, targ
 	}
 
 	buf.writeFloatLE( maxWidth, 40 );
-	buf.writeUInt32LE( rootUVs ? 1 : 0, 44 );
+	buf.writeUInt32LE( ( rootUVs ? FLAG_ROOT_UV : 0 ) | ( guides ? FLAG_GUIDES : 0 ), 44 );
 	buf.writeUInt32LE( name.length, 48 );
 	name.copy( buf, 52 );
 
@@ -168,6 +279,8 @@ export function writeHair( file, { strands, widths, rootUVs = null, points, targ
 		o += 2;
 
 	}
+
+	if ( guideSection ) guideSection.copy( buf, headerBytes + posBytes + uvBytes + widthBytes );
 
 	fs.writeFileSync( file, buf );
 	return { bytes: buf.length, count, points, min, max, maxWidth };

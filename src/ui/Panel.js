@@ -482,7 +482,8 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 		if ( ! st ) return 'No groom loaded.';
 		const lod = layer.lod && st.drawn < st.strands ? ' · distance LOD' : '';
 		const face = layer._deform ? ' · follows the blendshapes' : '';
-		return `${st.drawn.toLocaleString()} / ${st.strands.toLocaleString()} strands drawn · ${st.points} points each${lod}${face}`;
+		const guides = st.guides ? ` · ${st.guides.toLocaleString()} sim guides` : '';
+		return `${st.drawn.toLocaleString()} / ${st.strands.toLocaleString()} strands drawn · ${st.points} points each${lod}${face}${guides}`;
 
 	};
 
@@ -528,6 +529,8 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				render();
 
 			} } ),
+			// simulation guides (claude/GROOM_SIM_PLAN.md): only grooms exported with them
+			layer.hair?.guides ? toggle( 'Show sim guides', { value: layer.showGuides, onChange: ( v ) => layer.setShowGuides( v ) } ) : null,
 			info
 		);
 

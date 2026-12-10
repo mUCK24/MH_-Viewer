@@ -29,6 +29,8 @@
  *   --width-scale <k>     multiply strand widths
  *   --default-width <m>   width when the input has none (default 0.00008 m = 80 µm)
  *   --max-strands <n>     uniform decimation
+ *   --guides <n|auto>     add simulation guides (scalp hair): n guides, or auto = 1 per 75 strands
+ *                         (scripts/lib/hairguides.mjs; existing files: scripts/hair-guides.mjs)
  */
 
 import fs from 'node:fs';
@@ -36,6 +38,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { writeHair, resample, readHeadMesh, modelHeight, unitScaleFromHeight, PointGrid } from './lib/hairfile.mjs';
+import { pickGuides } from './lib/hairguides.mjs';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) );
 
@@ -57,6 +60,7 @@ function parseArgs( argv ) {
 		else if ( a === '--width-scale' ) opts.widthScale = parseFloat( next() );
 		else if ( a === '--default-width' ) opts.defaultWidth = parseFloat( next() );
 		else if ( a === '--max-strands' ) opts.maxStrands = parseInt( next() );
+		else if ( a === '--guides' ) opts.guides = next();
 		else rest.push( a );
 
 	}
@@ -669,7 +673,16 @@ function main() {
 
 	const out = opts.out ?? path.join( 'Hair', path.basename( opts.input ).replace( /\.\w+$/, '' ) + '.hair' );
 	fs.mkdirSync( path.dirname( out ), { recursive: true } );
-	const info = writeHair( out, { strands: resampled, widths, rootUVs, points: P, target } );
+	let guides = null;
+	if ( opts.guides ) {
+
+		guides = pickGuides( resampled, { points: P, count: opts.guides === 'auto' ? undefined : parseInt( opts.guides ) } );
+		const g = guides.stats;
+		console.log( `guides: ${g.guides} × ${guides.points} points, root to main guide mean ${g.rootMeanMM.toFixed( 1 )} mm, p95 ${g.rootP95MM.toFixed( 1 )} mm` );
+
+	}
+
+	const info = writeHair( out, { strands: resampled, widths, rootUVs, points: P, target, guides } );
 	console.log( `wrote ${out}: ${info.count} strands x ${info.points} points, ${( info.bytes / 1048576 ).toFixed( 1 )} MB, max width ${( info.maxWidth * 1e6 ).toFixed( 0 )} µm, target "${target || 'any'}"` );
 
 }

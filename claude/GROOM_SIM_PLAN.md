@@ -121,6 +121,25 @@ rigid groom stays the fallback.
       unshuffled guide list.
     - Done when: all four groom characters re-export, file growth under 10 %, and a debug view
       draws the guides over the strands.
+    - **Status (2026-12-11, branch `groom-sim`): done.** The `.ucurves` dumps weren't on disk, so
+      `scripts/hair-guides.mjs` appends guides to the existing files instead of re-exporting from
+      Unreal (strands byte-identical, so the hair renders exactly as before);
+      `groom2hair.mjs --guides auto` does the same for new exports. Results at 1 guide per 75
+      strands, under 2.1 s per groom:
+
+      | Groom | Strands | Guides | Root to main guide (mean / p95 / max) | File |
+      | --- | --- | --- | --- | --- |
+      | Swept-up (Realestate) | 103,710 | 1,383 | 3.1 / 5.4 / 13.9 mm | +6.2 % |
+      | Updo | 89,680 | 1,196 | 3.1 / 6.2 / 30.7 mm | +6.2 % |
+      | Bob | 84,913 | 1,132 | 3.1 / 5.7 / 29.2 mm | +6.2 % |
+      | Messy | 64,445 | 859 | 3.3 / 5.8 / 14.6 mm | +6.2 % |
+      | hair13 (CineMale02) | 60,489 | 807 | 3.6 / 6.3 / 12.5 mm | +6.2 % |
+      | Afro (Kioko, F3) | 51,367 | 685 | 4.6–4.8 / 8.5–8.9 / 16–17 mm | +6.2 % |
+
+      Weights use inverse distance smoothed by half the guide spacing (5–7 mm), so only 0–2 % of
+      strands follow a single guide (31 % with a sharp falloff, which would show seams between
+      clumps once guides move). Panel → Hair → Show sim guides draws them over the frame; checked
+      on Realestate, Kioko, Formal OW F3 and CineMale02 Groom.
 2. **Interpolation with a static guide pose**
     - Rotate each point's rest offset and its tangent by the guide segment rotation, blended over
       3 guides (see Architecture), after dequantising, in file meters.
