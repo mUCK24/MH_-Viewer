@@ -531,6 +531,14 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 			} } ),
 			// simulation guides (claude/GROOM_SIM_PLAN.md): only grooms exported with them
 			layer.hair?.guides ? toggle( 'Show sim guides', { value: layer.showGuides, onChange: ( v ) => layer.setShowGuides( v ) } ) : null,
+			layer.hair?.guides ? toggle( 'Follow guides', { value: layer.simulation, onChange: async ( v ) => {
+
+				await layer.setSimulation( v );
+				render();
+
+			} } ) : null,
+			// phase 2 test pose: guides bent rigidly about their roots
+			layer._guides ? slider( 'Test bend', { min: - 60, max: 60, step: 1, value: 0, format: ( v ) => Math.round( v ) + '°', onInput: ( v ) => layer.bendGuides( v ) } ) : null,
 			info
 		);
 

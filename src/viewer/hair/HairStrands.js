@@ -6,6 +6,7 @@ import {
 	diffuseColor, screenCoordinate, interleavedGradientNoise, BRDF_Lambert, mx_noise_float, textureLoad, ivec2,
 	storage, positionPrevious, unpackUnorm2x16, unpackSnorm4x8, select, uint, instanceIndex, frameId, mrt
 } from 'three/tsl';
+import { HairGuides } from './HairGuides.js';
 
 /**
  * Strand-based hair (prototype). Grooms come from offline-converted `.hair` files
@@ -422,8 +423,10 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 	 * @param {'hash'|'blend'|'prepass'} coverageMode how sub-pixel coverage is drawn:
 	 *   'hash' alphaHash discards resolved by TRAA (scalp hair); 'blend' alpha blending (facial
 	 *   hair); 'prepass' the facial hair's depth-only stand-in in the pre-pass (see below)
+	 * @param {HairGuides|null} guides simulation guides the strands follow (scalp hair, WebGPU), or
+	 *   null for a groom rigid to the head bone
 	 */
-	constructor( hair, params, deform = null, buffers = null, coverageMode = 'hash' ) {
+	constructor( hair, params, deform = null, buffers = null, coverageMode = 'hash', guides = null ) {
 
 		super( { side: THREE.DoubleSide, roughness: 0.45, metalness: 0 } );
 		this.isHairMaterial = true;
@@ -483,6 +486,20 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 
 		}
 
+		// albedo noise stays on the groomed shape (it would slide through moving hair otherwise)
+		const pNoise = p;
+
+		if ( guides && buffers ) {
+
+			// follow the 3 simulation guides (HairGuides.deform), in file meters; the displacement is
+			// added in quantised space so the rest pose stays bit-identical
+			const pm = p.mul( vec3( ...size ) ).add( vec3( ...hair.min ) );
+			const { delta, dTangent } = guides.deform( strandId, t, pm, tangentM );
+			p = p.add( delta.mul( invSize ) );
+			tangentM = tangentM.add( dTangent );
+
+		}
+
 		// world-space strand frame (tangents are stored in meters, local space is scaled per axis)
 		const toWorld = ( v ) => modelWorldMatrix.mul( vec4( v, 0 ) ).xyz;
 		const worldP = modelWorldMatrix.mul( vec4( p, 1 ) ).xyz;
@@ -527,7 +544,7 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 		const rand2 = varying( hash( strandId.add( 7919 ) ), 'vHairRand2' );
 		const rand3 = varying( hash( strandId.mul( 3 ).add( 17 ) ), 'vHairRand3' );
 		// clump-scale patches (~2 cm) and slow changes along each strand, both from 3D noise
-		const clump = varying( mx_noise_float( p.mul( 9 ) ), 'vHairClump' );
+		const clump = varying( mx_noise_float( pNoise.mul( 9 ) ), 'vHairClump' );
 		const along = varying( mx_noise_float( vec3( t.mul( 6 ), rand.mul( 50 ), 0 ) ), 'vHairAlong' );
 
 		// root -> tip gradient; each strand starts its transition at a slightly different point
@@ -694,6 +711,13 @@ export class HairStrands {
 		// simulation guides debug view (scripts/lib/hairguides.mjs), drawn over the finished frame
 		this.showGuides = false;
 		this._guideView = null;
+		// strands follow their simulation guides (HairGuides; scalp grooms with guides, WebGPU).
+		// Off: the groom is rigid to the head bone and the shader reads no guides.
+		this.simulation = false;
+		this._guides = null;
+		// where the strands are moved: 'compute' (a pass writes deformed points once per pose) or
+		// 'vertex' (every pass deforms in its vertex shader); see HairGuides
+		this.guideRoute = 'compute';
 		this.brows = facial ? null : new HairStrands( viewer, { kind: 'brows', params: browParams } );
 		this.lashes = facial ? null : new HairStrands( viewer, { kind: 'lashes', params: lashStrandParams } );
 		this.beard = facial ? null : new HairStrands( viewer, { kind: 'beard', params: beardParams } );
@@ -878,7 +902,21 @@ export class HairStrands {
 		const useStorage = this.viewer.renderer?.backend?.isWebGPUBackend === true;
 		const { geometry, buffers } = buildGeometry( hair, useStorage );
 		const facial = this.kind !== 'hair';
-		const material = new HairMaterial( hair, this.params, deform?.texture ?? null, buffers, facial ? 'blend' : 'hash' );
+		const guideData = decodeGuides( hair, qs );
+		const guides = ! facial && this.simulation && guideData && buffers ? new HairGuides( guideData ) : null;
+		// compute route: the passes draw the deformed copies, dequantised in a grown bbox
+		let drawHair = hair, drawBuffers = buffers, vertexGuides = guides;
+		if ( guides && this.guideRoute === 'compute' ) {
+
+			const { min, max } = guides.buildDeformPass( buffers, hair );
+			drawHair = { ...hair, min, max };
+			drawBuffers = guides.deformed;
+			vertexGuides = null;
+
+		}
+
+		const drawSize = drawHair.max.map( ( v, k ) => v - drawHair.min[ k ] );
+		const material = new HairMaterial( drawHair, this.params, deform?.texture ?? null, drawBuffers, facial ? 'blend' : 'hash', vertexGuides );
 		material.setView( this.renderMode );
 		const mesh = new THREE.Mesh( geometry, material );
 		if ( facial ) {
@@ -892,14 +930,14 @@ export class HairStrands {
 
 		}
 
-		if ( buffers ) freeAfterUpload( mesh, [ buffers.pos, buffers.tan ] );
+		if ( buffers ) freeAfterUpload( mesh, drawBuffers === buffers ? [ buffers.pos, buffers.tan ] : [ buffers.pos, buffers.tan, drawBuffers.pos, drawBuffers.tan ] );
 		this._buffers = buffers;
 		mesh.name = LAYER_DEFAULTS[ this.kind ].name;
 		mesh.castShadow = true;
 		mesh.receiveShadow = true;
 		mesh.frustumCulled = true;
 		mesh.matrixAutoUpdate = false;
-		const dequantise = new THREE.Matrix4().makeScale( ...qs ).setPosition( ...hair.min );
+		const dequantise = new THREE.Matrix4().makeScale( ...drawSize ).setPosition( ...drawHair.min );
 		mesh.matrix.copy( this._bind ? this._bind.offset : new THREE.Matrix4() ).multiply( dequantise );
 		if ( this._bind ) {
 
@@ -911,8 +949,9 @@ export class HairStrands {
 		mesh.updateMatrixWorld( true );
 		this.mesh = mesh;
 		// keep only what LOD / stats / deformation / simulation need: the file payload is released
-		this.hair = { count: hair.count, points: hair.points, min: hair.min, max: hair.max, maxWidth: hair.maxWidth, target: hair.target, centre: hair.centre, guides: decodeGuides( hair, qs ) };
+		this.hair = { count: hair.count, points: hair.points, min: hair.min, max: hair.max, maxWidth: hair.maxWidth, target: hair.target, centre: hair.centre, guides: guideData };
 		this._deform = deform;
+		this._guides = guides;
 		if ( this.showGuides ) this._buildGuideView();
 		this._syncCards();
 		this.current = entry;
@@ -1129,10 +1168,32 @@ export class HairStrands {
 		this._buffers = null;
 		this._deform?.texture.dispose();
 		this._deform = null;
+		this._guides?.dispose( this.viewer.renderer );
+		this._guides = null;
 		this._disposeGuideView();
 		this.mesh = null;
 		this.hair = null;
 		this._syncCards();
+
+	}
+
+	/** Strands follow their simulation guides (rebuilds the groom). */
+	async setSimulation( v ) {
+
+		this.simulation = v;
+		if ( this.current ) await this.load( this.current );
+
+	}
+
+	/**
+	 * Debug pose for the guide-following test: bends the guides rigidly about their roots
+	 * (HairGuides.bend); 0 = the groomed shape. Needs simulation on.
+	 */
+	bendGuides( degrees, options ) {
+
+		if ( ! this._guides ) return;
+		if ( degrees === 0 && ! options ) this._guides.reset();
+		else this._guides.bend( degrees, options );
 
 	}
 
@@ -1149,7 +1210,7 @@ export class HairStrands {
 
 		const g = this.hair?.guides;
 		if ( ! g || ! this._bind ) return;
-		const { count: G, points: GP, positions } = g;
+		const { count: G, points: GP } = g;
 		const segs = G * ( GP - 1 );
 		const pos = new Float32Array( segs * 6 ), col = new Float32Array( segs * 6 );
 		const c = new THREE.Color();
@@ -1160,8 +1221,6 @@ export class HairStrands {
 			const hue = ( k * 0.618034 ) % 1;
 			for ( let i = 0; i < GP - 1; i ++ ) for ( let e = 0; e < 2; e ++, o += 3 ) {
 
-				const p = ( k * GP + i + e ) * 3;
-				pos.set( positions.subarray( p, p + 3 ), o );
 				c.setHSL( hue, 0.9, 0.35 + 0.3 * ( i + e ) / ( GP - 1 ) );
 				col.set( [ c.r, c.g, c.b ], o );
 
@@ -1179,7 +1238,33 @@ export class HairStrands {
 		lines.frustumCulled = false;
 		const scene = new THREE.Scene();
 		scene.add( lines );
-		this._guideView = { scene, lines };
+		this._guideView = { scene, lines, version: - 1 };
+		this._syncGuideView();
+
+	}
+
+	/** Guide view positions: the current (simulated / bent) pose, else the rest pose. */
+	_syncGuideView() {
+
+		const view = this._guideView, g = this.hair?.guides;
+		if ( ! view || ! g ) return;
+		const version = this._guides?.version ?? 0;
+		if ( view.version === version ) return;
+		view.version = version;
+		const GP = g.points;
+		const src = this._guides ? this._guides.current.array : g.positions;
+		const stride = this._guides ? 4 : 3;
+		const attr = view.lines.geometry.attributes.position;
+		const pos = attr.array;
+		let o = 0;
+		for ( let k = 0; k < g.count; k ++ ) for ( let i = 0; i < GP - 1; i ++ ) for ( let e = 0; e < 2; e ++, o += 3 ) {
+
+			const p = ( k * GP + i + e ) * stride;
+			pos[ o ] = src[ p ]; pos[ o + 1 ] = src[ p + 1 ]; pos[ o + 2 ] = src[ p + 2 ];
+
+		}
+
+		attr.needsUpdate = true;
 
 	}
 
@@ -1200,6 +1285,7 @@ export class HairStrands {
 
 		const view = this._guideView;
 		if ( ! view || ! this.mesh?.visible ) return;
+		this._syncGuideView();
 		view.lines.matrixWorld.multiplyMatrices( this._bind.head.matrixWorld, this._bind.offset );
 		const { autoClear, toneMapping, outputColorSpace } = renderer;
 		renderer.autoClear = false;
@@ -1288,7 +1374,7 @@ export class HairStrands {
 
 	}
 
-	/** Per-frame: main-camera uniforms, strand LOD and facial deformation. */
+	/** Per-frame: main-camera uniforms, strand LOD, facial deformation and guide frames. */
 	update( camera, renderer ) {
 
 		for ( const layer of this.facialLayers ) layer.update( camera, renderer );
@@ -1334,6 +1420,9 @@ export class HairStrands {
 		// the fade band only counts half
 		const effective = count < hair.count ? Math.max( 1, count - fade / 2 ) / ( hair.count * this.density ) : fraction;
 		this.params.lodWidth.value = 1 / Math.max( effective, this.lodFloor * 0.5 );
+
+		// guide frames, and on the compute route the drawn strands' deformed points
+		this._guides?.update( renderer, this.drawn );
 
 	}
 

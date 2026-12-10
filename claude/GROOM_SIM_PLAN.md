@@ -154,6 +154,35 @@ rigid groom stays the fallback.
     - Done when: guides at their rest pose give pixel-identical hair, a hand-bent guide visibly
       drags its strands with correct ribbon facing and highlights, and the route choice is
       recorded with its timings.
+    - **Status (2026-12-11, branch `groom-sim`): done; the compute route is the default.**
+      `src/viewer/hair/HairGuides.js` holds the guide buffers, a frame pass (per guide point:
+      displacement and shortest-arc rotation of its tangent, recomputed when the pose changes) and
+      both routes; `HairStrands.guideRoute` switches them. The rotation fades in over the first
+      guide segment so roots stay on the scalp. Panel → Hair → Follow guides (off by default) and
+      Test bend (guides rotated rigidly about their roots, ±60°).
+    - Rest pose: the vertex route is bit-identical to the rigid groom (pre-pass normals compared
+      with stepped frames: 0 of 4.4M values differ; a 5° bend changes 22 %, and returning to 0°
+      restores it exactly). The compute route re-quantises into the grown bbox, moving points by
+      under 5 µm (strands are 80 µm wide): 5.5 % of pre-pass values flip a dither sample, fewer
+      than a 0.5° bend (9.2 %); not visible.
+    - Bending: Realestate (±35°, all guides; one region of 74 guides) and Kioko's afro (−30°)
+      swing coherently, highlights and ribbon facing follow, curls keep their shape, no seams.
+    - Timing, Realestate Groom, Face shot, 1271×1440, GPU timestamps of the render passes (median
+      of 3 runs × 40 frames; the compute route re-deforms every frame, as under the solver):
+
+      | Strands drawn | Rigid | Vertex route | Compute route (render + deform pass) |
+      | --- | --- | --- | --- |
+      | 32k (distance LOD) | 6.75 ms | 7.21 ms (+0.46) | 7.14 + 0.13 ms (+0.52) |
+      | 103,710 (LOD off) | 9.96 ms | 10.81 ms (+0.85) | 9.76 + 0.33 ms (+0.13) |
+
+      Upper and Full body shots are too light to measure: the rigid baseline alone swings
+      3.7–6.0 ms between repeats (GPU clocks), larger than the difference. The deform pass itself
+      costs 0.07–0.13 ms there.
+    - Why compute: same cost at LOD, much cheaper with many strands, its cost doesn't grow with
+      extra passes (each shadow-casting light adds one), and phase 3 needs the previous frame's
+      points for motion vectors, which is one more buffer here but double the guide reads in the
+      vertex route. Memory: 12 bytes per strand point (Realestate 29.9 MB, bob 24.5 MB), plus the
+      previous frame in phase 3.
 3. **Solver (TSL compute)**
     - New `src/viewer/hair/HairSim.js`: storage buffers for position, previous position and rest
       pose per guide point, plus the previous frame's displayed positions; one compute dispatch per

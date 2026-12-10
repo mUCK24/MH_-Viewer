@@ -228,6 +228,13 @@ packed file doesn't grow it; gltf-transform drops the extension, so pack after a
   and tip colour.
 * Attachment: the mesh is a child of the `head` bone with the bind-pose offset → follows the idle
   animation rigidly.
+* Simulation guides (`HairGuides.js`, `claude/GROOM_SIM_PLAN.md`; scalp grooms whose `.hair` has
+  guides, WebGPU, Hair → Follow guides): guide rest + current pose in storage buffers; a compute
+  pass turns a pose change into per-guide-point displacement + shortest-arc rotation, and a second
+  one (`guideRoute` 'compute', default) writes deformed strand points and tangents for the drawn
+  LOD prefix into copies of the two strand buffers, dequantised in a bbox grown by half its size.
+  Each strand point follows its 3 guides at its strand parameter, keeping its offset in the
+  guide's rotating frame. Albedo noise stays on the rest shape. Off = the rigid path, unchanged.
 * LOD: coverage-preserving — draws fewer, proportionally wider strands when strands are
   sub-pixel (`lodBias` 1.5, floor 8%); on WebGPU that's just the instance count.
 * Layers: `viewer.hair` is the scalp layer (params `hairParams`) and owns the facial layers
