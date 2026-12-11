@@ -254,6 +254,49 @@ rigid groom stays the fallback.
       groom switch and on a teleport distance.
     - Done when: long hair rests on the shoulders instead of passing through, on Kioko,
       Realestate and Formal OW F3.
+    - **Status (2026-12-11, branch `groom-sim`): done, fitted automatically instead of by hand.**
+      `src/viewer/hair/HairColliders.js` fits the colliders when a groom loads with Simulate on
+      (0.4 s on the CPU, mostly the head field); Panel → Hair → Collide with body, Thickness,
+      Friction, saved in the `sim` block. Show sim guides also draws the capsules and, with the
+      solver on, the simulated guides (read back from the GPU; before, it drew the rest pose).
+      - **Head: a signed distance field, not a capsule.** The head mesh's skin driven by the head
+        and face bones, nearest vertex per cell by jump flooding, signed by its normal; 48 cells
+        along the longest side (Realestate 38×48×43, 6.4 mm cells, 0.3 MB) in the groom's file
+        space, so it turns with the head. A scalp capsule (fitted inside the roots) left limp hair
+        sinking half way into the skull. Points are pushed out along the field's gradient.
+      - **Body: capsules along bones**, radius a percentile of the distance of the skinned
+        vertices (clothes included) that bones drive, by name pattern (MetaHuman skins limbs to
+        twist and corrective bones): neck, chest, neck base to each shoulder joint, upper arms.
+        One shoulder capsule through both joints sat at jaw height beside the neck and squeezed
+        Formal OW F3's afro into the jaw (537 µm jitter at rest); split in two it follows the
+        slope of the shoulders (8 µm).
+      - **The groom is never inside at rest:** each capsule stays under its nearest rest guide
+        point, and each guide point keeps its rest distance from the head as its floor. Points
+        over 1 mm inside the head field at rest (under an ear, in a crease) are left out; pushing
+        them kept them jittering.
+      - **Order and friction:** body first, head last, so hair squeezed between them ends up
+        outside the head. Friction is position-based Coulomb friction (Macklin et al. 2014;
+        sliding under friction × push depth stops); a plain share taken off kept tips lying on
+        the skin creeping.
+      - No new resets were needed: a new solver comes with every groom or character load, and
+        the teleport distance was already in phase 3.
+    - Results (points = guide points deeper than 1 mm inside a collider beyond their floor;
+      "rope" = stiffness 0 and Keep groomed shape 0, hanging 4 s; shake as in phase 3):
+
+      | Groom | Still at rest | Points inside at rest / during the shake | Rope, collision off: head / body | Rope, collision on |
+      | --- | --- | --- | --- | --- |
+      | Realestate | 29 µm | 0 / 0 | 14,923 / 0 (up to 57 mm deep) | 0 |
+      | Kioko afro | 5 µm | 0 / 0 | 5,691 / 717 (68 mm) | 5 body points, up to 14 mm (squeezed, the head wins) |
+      | Formal OW F3 afro | 8 µm | 0 / 0 | 5,775 / 948 (75 mm) | 0 |
+      | CineMale02 hair13 | 44 µm | 0 / 0 | 8,368 / 174 (80 mm) | 0 |
+
+      Hair at rest moves more than in phase 3 (5–44 µm against 5–10 µm a frame) where tips touch
+      the skin; under a strand's width (80 µm). Hair touching the shoulders can settle in another
+      place after a shake (up to 7 mm on the F3 afro, as real hair stays where it was pushed);
+      Restart from groom resets it.
+    - Cost (Realestate, same clocks): solver 0.153 ms with the head field and capsules, 0.062 ms
+      without the field (phase 3's 0.024 ms was measured at other clocks); CPU 0.023 ms a frame.
+      Inside the 0.3 ms budget.
 5. **Hair-to-hair friction**
     - Splat guide velocities into a 32³ grid around the head (about 2 cm cells), then blend each
       point towards the grid velocity (Strand Viscosity). WGSL has no float atomics: splat with
@@ -280,8 +323,9 @@ starting values are guesses to tune in phase 3.
 | Stretch stiffness | Stretch Stiffness | 0–1 (share of the follow-the-leader fix; 1 = inextensible; not in the panel) | 1 |
 | Bend stiffness, root / tip | Bend Stiffness + Scale curve | 0–1 per sub-step, for a 2 mm segment | 0.9 / 0.3 |
 | Damping | Bend / Stretch Damping | 0–1 | 0.1 |
-| Collision radius (mm) | Collision Radius | 0–10 | 2 |
-| Friction | Static / Kinetic Friction | 0–1 | 0.2 |
+| Collide with body | (Physics asset) | on / off | on |
+| Thickness (mm) | Collision Radius | 0–10 (capsules grow by it, up to the groom's rest pose) | 2 |
+| Friction | Static / Kinetic Friction | 0–1 (Coulomb coefficient) | 0.5 |
 | Hair viscosity | Strand Viscosity | 0–1 | 0.5 |
 | Motion scale | Linear / Angular Velocity Scale | 0–2 | 1 |
 | Reset distance (m) | Teleport Distance | 0–2 | 0.5 |

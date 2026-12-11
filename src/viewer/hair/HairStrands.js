@@ -8,6 +8,7 @@ import {
 } from 'three/tsl';
 import { HairGuides } from './HairGuides.js';
 import { HairSim, SIM_DEFAULTS } from './HairSim.js';
+import { fitColliders, colliderUniforms, colliderLines, MAX_COLLIDERS } from './HairColliders.js';
 
 /**
  * Strand-based hair (prototype). Grooms come from offline-converted `.hair` files
@@ -929,7 +930,10 @@ export class HairStrands {
 		}
 
 		const drawSize = drawHair.max.map( ( v, k ) => v - drawHair.min[ k ] );
-		const sim = guides && this.simulate && drawBuffers !== buffers ? new HairSim( guides ) : null;
+		// body capsules + head field for the solver, fitted from this character and groom
+		const simulate = guides && this.simulate && drawBuffers !== buffers;
+		const colliders = simulate && this._bind ? fitColliders( this.viewer.character, this._bind, guideData ) : null;
+		const sim = simulate ? new HairSim( guides, colliders ) : null;
 		if ( sim ) sim.params = this.simParams;
 		const material = new HairMaterial( drawHair, this.params, deform?.texture ?? null, drawBuffers, facial ? 'blend' : 'hash', vertexGuides );
 		material.setView( this.renderMode );
@@ -968,6 +972,9 @@ export class HairStrands {
 		this._deform = deform;
 		this._guides = guides;
 		this._sim = sim;
+		this._colliders = colliders?.capsules ?? null;
+		this._headField = colliders?.sdf ?? null;
+		this._colliderEnds = Array.from( { length: MAX_COLLIDERS * 2 }, () => new THREE.Vector4() );
 		if ( this.showGuides ) this._buildGuideView();
 		this._syncCards();
 		this.current = entry;
@@ -1210,7 +1217,9 @@ export class HairStrands {
 		_down.set( 0, - 1, 0 ).transformDirection( _simSpaceInv );
 		// world down in the groom's file space at the bind pose (file space = sim space there)
 		if ( ! this._bind.groomDown ) this._bind.groomDown = _down.clone();
-		if ( this._sim.step( renderer, dt, _headT, _down, this._bind.groomDown ) ) this._guides.markSimulated();
+		const P = this._sim.params;
+		colliderUniforms( this._colliders ?? [], _simSpaceInv, P.thickness, P.collision, this._colliderEnds );
+		if ( this._sim.step( renderer, dt, _headT, _down, this._bind.groomDown, this._colliderEnds ) ) this._guides.markSimulated();
 
 	}
 
@@ -1290,28 +1299,60 @@ export class HairStrands {
 		lines.matrixAutoUpdate = false;
 		lines.matrixWorldAutoUpdate = false;
 		lines.frustumCulled = false;
+		// solver capsules (HairColliders.js), in the solver's space
+		const colliderGeometry = new THREE.BufferGeometry();
+		colliderGeometry.setAttribute( 'position', new THREE.BufferAttribute( new Float32Array( MAX_COLLIDERS * 296 * 3 ), 3 ).setUsage( THREE.DynamicDrawUsage ) );
+		const colliders = new THREE.LineSegments( colliderGeometry, new THREE.LineBasicMaterial( { color: 0x40e0ff, toneMapped: false, depthTest: false, transparent: true, opacity: 0.5 } ) );
+		colliders.name = 'HairColliders';
+		colliders.matrixAutoUpdate = false;
+		colliders.matrixWorldAutoUpdate = false;
+		colliders.frustumCulled = false;
 		const scene = new THREE.Scene();
-		scene.add( lines );
-		this._guideView = { scene, lines, version: - 1 };
+		scene.add( lines, colliders );
+		this._guideView = { scene, lines, colliders, version: - 1 };
 		this._syncGuideView();
 
 	}
 
-	/** Guide view positions: the current (simulated / bent) pose, else the rest pose. */
-	_syncGuideView() {
+	/**
+	 * Guide view positions: the current (simulated / bent) pose, else the rest pose. The solver's
+	 * pose lives on the GPU: read back, one read at a time (a frame or two behind; debug only).
+	 */
+	_syncGuideView( renderer ) {
 
 		const view = this._guideView, g = this.hair?.guides;
 		if ( ! view || ! g ) return;
 		const version = this._guides?.version ?? 0;
 		if ( view.version === version ) return;
+		if ( this._sim && renderer ) {
+
+			if ( view.reading ) return;
+			view.reading = true;
+			const guides = this._guides;
+			renderer.getArrayBufferAsync( guides.current ).then( ( buffer ) => {
+
+				view.reading = false;
+				if ( this._guideView !== view || this._guides !== guides ) return;
+				view.version = version;
+				this._writeGuideView( new Float32Array( buffer ), 4 );
+
+			} );
+			return;
+
+		}
+
 		view.version = version;
-		const GP = g.points;
-		const src = this._guides ? this._guides.current.array : g.positions;
-		const stride = this._guides ? 4 : 3;
+		this._writeGuideView( this._guides ? this._guides.current.array : g.positions, this._guides ? 4 : 3 );
+
+	}
+
+	_writeGuideView( src, stride ) {
+
+		const view = this._guideView, GP = this.hair.guides.points;
 		const attr = view.lines.geometry.attributes.position;
 		const pos = attr.array;
 		let o = 0;
-		for ( let k = 0; k < g.count; k ++ ) for ( let i = 0; i < GP - 1; i ++ ) for ( let e = 0; e < 2; e ++, o += 3 ) {
+		for ( let k = 0; k < this.hair.guides.count; k ++ ) for ( let i = 0; i < GP - 1; i ++ ) for ( let e = 0; e < 2; e ++, o += 3 ) {
 
 			const p = ( k * GP + i + e ) * stride;
 			pos[ o ] = src[ p ]; pos[ o + 1 ] = src[ p + 1 ]; pos[ o + 2 ] = src[ p + 2 ];
@@ -1327,6 +1368,8 @@ export class HairStrands {
 		if ( ! this._guideView ) return;
 		this._guideView.lines.geometry.dispose();
 		this._guideView.lines.material.dispose();
+		this._guideView.colliders.geometry.dispose();
+		this._guideView.colliders.material.dispose();
 		this._guideView = null;
 
 	}
@@ -1339,8 +1382,21 @@ export class HairStrands {
 
 		const view = this._guideView;
 		if ( ! view || ! this.mesh?.visible ) return;
-		this._syncGuideView();
+		this._syncGuideView( renderer );
 		view.lines.matrixWorld.multiplyMatrices( this._bind.head.matrixWorld, this._bind.offset );
+		// capsules as the solver last saw them
+		const showColliders = !! this._sim && this._sim.params.collision && this._colliders?.length;
+		view.colliders.visible = showColliders;
+		if ( showColliders ) {
+
+			const lines = colliderLines( this._colliderEnds, MAX_COLLIDERS ), attr = view.colliders.geometry.attributes.position;
+			attr.array.set( lines.subarray( 0, attr.array.length ) );
+			attr.needsUpdate = true;
+			view.colliders.geometry.setDrawRange( 0, Math.min( lines.length, attr.array.length ) / 3 );
+			view.colliders.matrixWorld.multiplyMatrices( this._bind.root.matrixWorld, this._bind.fileToRoot );
+
+		}
+
 		const { autoClear, toneMapping, outputColorSpace } = renderer;
 		renderer.autoClear = false;
 		renderer.toneMapping = THREE.NoToneMapping;

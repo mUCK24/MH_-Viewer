@@ -241,6 +241,10 @@ packed file doesn't grow it; gltf-transform drops the extension, so pack after a
   authored under), bend towards the groomed direction, follow-the-leader stretch. It writes the
   guides' pose and frames for the deform pass, which also keeps last frame's points for
   `positionPrevious` (TRAA motion vectors).
+* Collision (`HairColliders.js`, fitted at groom load): the head's signed distance field (head mesh
+  skin, jump flooding, in the groom's file space) and bone capsules sized from the skinned vertices;
+  no collider holds a guide point at rest. In the solver: body capsules, then the head field, after
+  every constraint pass; Coulomb friction per sub-step.
 * LOD: coverage-preserving — draws fewer, proportionally wider strands when strands are
   sub-pixel (`lodBias` 1.5, floor 8%); on WebGPU that's just the instance count.
 * Layers: `viewer.hair` is the scalp layer (params `hairParams`) and owns the facial layers

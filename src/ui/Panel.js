@@ -564,6 +564,9 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 			slider( 'Air drag', { min: 0, max: 1, value: S.drag, onInput: set( 'drag' ) } ),
 			slider( 'Damping', { min: 0, max: 1, value: S.damping, onInput: set( 'damping' ) } ),
 			slider( 'Follow head', { min: 0, max: 1, value: 1 - S.motionScale, format: ( v ) => Math.round( v * 100 ) + '%', onInput: ( v ) => S.motionScale = 1 - v } ),
+			toggle( 'Collide with body', { value: S.collision, onChange: set( 'collision' ) } ),
+			slider( 'Thickness', { min: 0, max: 0.01, step: 0.0005, value: S.thickness, format: ( v ) => ( v * 1000 ).toFixed( 1 ) + ' mm', onInput: set( 'thickness' ) } ),
+			slider( 'Friction', { min: 0, max: 1, value: S.friction, onInput: set( 'friction' ) } ),
 			slider( 'Sub-steps', { min: 1, max: 4, step: 1, value: S.substeps, format: ( v ) => String( v ), onInput: set( 'substeps' ) } ),
 			slider( 'Iterations', { min: 1, max: 10, step: 1, value: S.iterations, format: ( v ) => String( v ), onInput: set( 'iterations' ) } ),
 			h( 'div', { class: 'row' }, h( 'label', {}, 'Pose' ), h( 'button', { class: 'clip', onclick: () => layer.resetSim() }, 'Restart from groom' ) )
