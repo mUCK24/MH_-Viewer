@@ -537,10 +537,37 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				render();
 
 			} } ) : null,
-			// phase 2 test pose: guides bent rigidly about their roots
-			layer._guides ? slider( 'Test bend', { min: - 60, max: 60, step: 1, value: 0, format: ( v ) => Math.round( v ) + '°', onInput: ( v ) => layer.bendGuides( v ) } ) : null,
+			layer.hair?.guides ? toggle( 'Simulate', { value: layer.simulate, onChange: async ( v ) => {
+
+				await layer.setSimulate( v );
+				render();
+
+			} } ) : null,
+			// test pose without the solver: guides bent rigidly about their roots
+			layer._guides && ! layer._sim ? slider( 'Test bend', { min: - 60, max: 60, step: 1, value: 0, format: ( v ) => Math.round( v ) + '°', onInput: ( v ) => layer.bendGuides( v ) } ) : null,
+			layer._sim ? simControls( layer ) : null,
 			info
 		);
+
+	};
+
+	// guide solver (HairSim.js); values are shared by every groom and saved with the hair layer
+	const simControls = ( layer ) => {
+
+		const S = layer.simParams;
+		const set = ( k ) => ( v ) => S[ k ] = v;
+		return [
+			slider( 'Gravity', { min: 0, max: 20, step: 0.1, value: S.gravity, format: ( v ) => v.toFixed( 1 ) + ' m/s²', onInput: set( 'gravity' ) } ),
+			slider( 'Keep groomed shape', { min: 0, max: 1, value: S.keepShape, format: ( v ) => Math.round( v * 100 ) + '%', onInput: set( 'keepShape' ) } ),
+			slider( 'Stiffness (root)', { min: 0, max: 1, value: S.bendRoot, onInput: set( 'bendRoot' ) } ),
+			slider( 'Stiffness (tip)', { min: 0, max: 1, value: S.bendTip, onInput: set( 'bendTip' ) } ),
+			slider( 'Air drag', { min: 0, max: 1, value: S.drag, onInput: set( 'drag' ) } ),
+			slider( 'Damping', { min: 0, max: 1, value: S.damping, onInput: set( 'damping' ) } ),
+			slider( 'Follow head', { min: 0, max: 1, value: 1 - S.motionScale, format: ( v ) => Math.round( v * 100 ) + '%', onInput: ( v ) => S.motionScale = 1 - v } ),
+			slider( 'Sub-steps', { min: 1, max: 4, step: 1, value: S.substeps, format: ( v ) => String( v ), onInput: set( 'substeps' ) } ),
+			slider( 'Iterations', { min: 1, max: 10, step: 1, value: S.iterations, format: ( v ) => String( v ), onInput: set( 'iterations' ) } ),
+			h( 'div', { class: 'row' }, h( 'label', {}, 'Pose' ), h( 'button', { class: 'clip', onclick: () => layer.resetSim() }, 'Restart from groom' ) )
+		];
 
 	};
 

@@ -500,7 +500,7 @@ export class Viewer {
 
 		}
 
-		this.hair.update( this.camera, this.renderer );
+		this.hair.update( this.camera, this.renderer, dt );
 		this.hairCards.update();
 		this.post.render( t );
 		this.hair.renderOverlay( this.camera, this.renderer );

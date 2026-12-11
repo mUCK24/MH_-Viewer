@@ -7,6 +7,7 @@ import {
 	storage, positionPrevious, unpackUnorm2x16, unpackSnorm4x8, select, uint, instanceIndex, frameId, mrt
 } from 'three/tsl';
 import { HairGuides } from './HairGuides.js';
+import { HairSim, SIM_DEFAULTS } from './HairSim.js';
 
 /**
  * Strand-based hair (prototype). Grooms come from offline-converted `.hair` files
@@ -442,12 +443,20 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 		const invSize = vec3( ...size.map( ( v ) => 1 / v ) );
 		const centre = vec3( ...hair.centre.map( ( v, c ) => ( v - hair.min[ c ] ) / size[ c ] ) );
 
-		let hp, ht, side, strandId;
+		let hp, ht, side, strandId, previousP = null;
 		if ( buffers ) {
 
 			// instance = strand, vertex = point * 2 + side (from the shared strip index)
 			strandId = instanceIndex;
 			const pointIndex = strandId.mul( P ).add( vertexIndex.div( 2 ) );
+			// simulated hair (HairGuides compute route): last frame's points, for the motion vectors
+			if ( buffers.previous ) {
+
+				const before = storage( buffers.previous, 'uvec2', buffers.previous.count ).setName( 'strandPointsPrevious' ).toReadOnly().element( pointIndex );
+				previousP = vec3( unpackUnorm2x16( before.x ), unpackUnorm2x16( before.y ).x );
+
+			}
+
 			const words = storage( buffers.pos, 'uvec2', buffers.pos.count ).setName( 'strandPoints' ).toReadOnly().element( pointIndex );
 			hp = vec4( unpackUnorm2x16( words.x ), unpackUnorm2x16( words.y ) );
 			ht = unpackSnorm4x8( storage( buffers.tan, 'uint', buffers.tan.count ).setName( 'strandTangents' ).toReadOnly().element( pointIndex ) );
@@ -536,7 +545,7 @@ class HairMaterial extends THREE.MeshStandardNodeMaterial {
 		this.normalNode = N;
 		this.strand = { T, N, rand };
 		// motion vectors: the strand centreline (the storage path has no 'position' attribute)
-		this.previousPositionNode = buffers ? p : null;
+		this.previousPositionNode = buffers ? ( previousP ?? p ) : null;
 
 		// ---- albedo: two-tone (root -> tip along the strand) with natural variation
 		const H = params;
@@ -718,6 +727,10 @@ export class HairStrands {
 		// where the strands are moved: 'compute' (a pass writes deformed points once per pose) or
 		// 'vertex' (every pass deforms in its vertex shader); see HairGuides
 		this.guideRoute = 'compute';
+		// the guides move on their own (HairSim; needs `simulation` and the compute route)
+		this.simulate = false;
+		this.simParams = facial ? null : { ...SIM_DEFAULTS }; // scalp hair only
+		this._sim = null;
 		this.brows = facial ? null : new HairStrands( viewer, { kind: 'brows', params: browParams } );
 		this.lashes = facial ? null : new HairStrands( viewer, { kind: 'lashes', params: lashStrandParams } );
 		this.beard = facial ? null : new HairStrands( viewer, { kind: 'beard', params: beardParams } );
@@ -847,7 +860,7 @@ export class HairStrands {
 			// file meters -> model units -> world (bind) -> head bone local
 			const fileToRoot = new THREE.Matrix4().makeScale( 1 / character.unitScale, 1 / character.unitScale, 1 / character.unitScale );
 			const offset = head.matrixWorld.clone().invert().multiply( root.matrixWorld ).multiply( fileToRoot );
-			this._bind = { head, offset };
+			this._bind = { head, offset, root, fileToRoot };
 
 			// facial grooms: the morphing head mesh and its bind transform into file space
 			if ( this.kind !== 'hair' ) {
@@ -916,6 +929,8 @@ export class HairStrands {
 		}
 
 		const drawSize = drawHair.max.map( ( v, k ) => v - drawHair.min[ k ] );
+		const sim = guides && this.simulate && drawBuffers !== buffers ? new HairSim( guides ) : null;
+		if ( sim ) sim.params = this.simParams;
 		const material = new HairMaterial( drawHair, this.params, deform?.texture ?? null, drawBuffers, facial ? 'blend' : 'hash', vertexGuides );
 		material.setView( this.renderMode );
 		const mesh = new THREE.Mesh( geometry, material );
@@ -952,6 +967,7 @@ export class HairStrands {
 		this.hair = { count: hair.count, points: hair.points, min: hair.min, max: hair.max, maxWidth: hair.maxWidth, target: hair.target, centre: hair.centre, guides: guideData };
 		this._deform = deform;
 		this._guides = guides;
+		this._sim = sim;
 		if ( this.showGuides ) this._buildGuideView();
 		this._syncCards();
 		this.current = entry;
@@ -1168,6 +1184,8 @@ export class HairStrands {
 		this._buffers = null;
 		this._deform?.texture.dispose();
 		this._deform = null;
+		this._sim?.dispose( this.viewer.renderer );
+		this._sim = null;
 		this._guides?.dispose( this.viewer.renderer );
 		this._guides = null;
 		this._disposeGuideView();
@@ -1177,10 +1195,46 @@ export class HairStrands {
 
 	}
 
+	/**
+	 * One solver step: the head's transform from the groom's file space into the character's
+	 * space (meters, the turntable / root motion taken out), refreshed now (the render would only
+	 * update the bones after this), and world down in that space.
+	 */
+	_stepSim( renderer, dt ) {
+
+		const { head, offset, root, fileToRoot } = this._bind;
+		head.updateWorldMatrix( true, false );
+		_simSpace.multiplyMatrices( root.matrixWorld, fileToRoot );
+		_simSpaceInv.copy( _simSpace ).invert();
+		_headT.multiplyMatrices( _simSpaceInv, head.matrixWorld ).multiply( offset );
+		_down.set( 0, - 1, 0 ).transformDirection( _simSpaceInv );
+		// world down in the groom's file space at the bind pose (file space = sim space there)
+		if ( ! this._bind.groomDown ) this._bind.groomDown = _down.clone();
+		if ( this._sim.step( renderer, dt, _headT, _down, this._bind.groomDown ) ) this._guides.markSimulated();
+
+	}
+
+	/** The guides move on their own: gravity, head motion (rebuilds the groom; implies following them). */
+	async setSimulate( v ) {
+
+		this.simulate = v;
+		if ( v ) this.simulation = true;
+		if ( this.current ) await this.load( this.current );
+
+	}
+
+	/** Restarts the solver from the groomed shape. */
+	resetSim() {
+
+		this._sim?.reset();
+
+	}
+
 	/** Strands follow their simulation guides (rebuilds the groom). */
 	async setSimulation( v ) {
 
 		this.simulation = v;
+		if ( ! v ) this.simulate = false;
 		if ( this.current ) await this.load( this.current );
 
 	}
@@ -1191,7 +1245,7 @@ export class HairStrands {
 	 */
 	bendGuides( degrees, options ) {
 
-		if ( ! this._guides ) return;
+		if ( ! this._guides || this._sim ) return; // the solver owns the pose
 		if ( degrees === 0 && ! options ) this._guides.reset();
 		else this._guides.bend( degrees, options );
 
@@ -1374,8 +1428,8 @@ export class HairStrands {
 
 	}
 
-	/** Per-frame: main-camera uniforms, strand LOD, facial deformation and guide frames. */
-	update( camera, renderer ) {
+	/** Per-frame: main-camera uniforms, strand LOD, facial deformation, simulation and guide frames. */
+	update( camera, renderer, frameDt = 0 ) {
 
 		for ( const layer of this.facialLayers ) layer.update( camera, renderer );
 		const h = renderer.getDrawingBufferSize( _size ).y || 1;
@@ -1421,6 +1475,7 @@ export class HairStrands {
 		const effective = count < hair.count ? Math.max( 1, count - fade / 2 ) / ( hair.count * this.density ) : fraction;
 		this.params.lodWidth.value = 1 / Math.max( effective, this.lodFloor * 0.5 );
 
+		if ( this._sim ) this._stepSim( renderer, frameDt );
 		// guide frames, and on the compute route the drawn strands' deformed points
 		this._guides?.update( renderer, this.drawn );
 
@@ -1462,4 +1517,5 @@ const _p1 = [ new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3() ];
 const _f0 = new THREE.Matrix4(), _f1 = new THREE.Matrix4(), _q = new THREE.Quaternion();
 
 const _size = new THREE.Vector2();
+const _simSpace = new THREE.Matrix4(), _simSpaceInv = new THREE.Matrix4(), _headT = new THREE.Matrix4(), _down = new THREE.Vector3();
 const _v = new THREE.Vector3();

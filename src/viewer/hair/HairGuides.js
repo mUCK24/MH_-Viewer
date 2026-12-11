@@ -70,7 +70,8 @@ export class HairGuides {
 
 		this.strands = new THREE.StorageBufferAttribute( words, 2 );
 
-		this.dirty = false;
+		this.dirty = false; // `current` written on the CPU: guide frames to recompute
+		this.poseChanged = false; // the deformed strands must follow a new pose
 		this.version = 0; // bumps whenever `current` changes (guide view refresh)
 		this._computeFrames = this._buildFramePass();
 		this._deformPass = null; // 'compute' route only (buildDeformPass)
@@ -112,6 +113,15 @@ export class HairGuides {
 
 		this.current.needsUpdate = true;
 		this.dirty = true;
+		this.poseChanged = true;
+		this.version ++;
+
+	}
+
+	/** The solver (HairSim) wrote `current` and the guide frames on the GPU. */
+	markSimulated() {
+
+		this.poseChanged = true;
 		this.version ++;
 
 	}
@@ -129,11 +139,20 @@ export class HairGuides {
 		const margin = 0.5 * Math.max( ...size );
 		const min = hair.min.map( ( v ) => v - margin ), max = hair.max.map( ( v ) => v + margin );
 		const sizeE = size.map( ( v ) => v + 2 * margin );
+		// previous: last frame's points, for motion vectors (TRAA) when the hair moves on its own
 		this.deformed = {
 			pos: new THREE.StorageBufferAttribute( new Uint32Array( n * 2 ), 2 ),
-			tan: new THREE.StorageBufferAttribute( new Uint32Array( n ), 1 )
+			tan: new THREE.StorageBufferAttribute( new Uint32Array( n ), 1 ),
+			previous: new THREE.StorageBufferAttribute( new Uint32Array( n * 2 ), 2 )
 		};
 		this._points = P;
+		const cur = storage( this.deformed.pos, 'uvec2', n ).setName( 'strandPointsNow' ).toReadOnly();
+		const prv = storage( this.deformed.previous, 'uvec2', n ).setName( 'strandPointsBefore' );
+		this._copyPass = Fn( () => {
+
+			prv.element( instanceIndex ).assign( cur.element( instanceIndex ) );
+
+		} )().compute( n ).setName( 'hairDeformPrevious' );
 
 		const src = storage( buffers.pos, 'uvec2', n ).setName( 'strandPointsRest' ).toReadOnly();
 		const srcTan = storage( buffers.tan, 'uint', n ).setName( 'strandTangentsRest' ).toReadOnly();
@@ -166,19 +185,37 @@ export class HairGuides {
 	 */
 	update( renderer, drawn = this.strandCount ) {
 
-		const changed = this.dirty;
-		if ( changed ) {
+		if ( this.dirty ) {
 
 			renderer.compute( this._computeFrames );
 			this.dirty = false;
 
 		}
 
-		if ( this._deformPass && ( changed || this.alwaysDeform || drawn > this._deformed ) ) {
+		const changed = this.poseChanged || this.alwaysDeform;
+		this.poseChanged = false;
+		if ( ! this._deformPass ) return;
 
-			this._deformPass.count = drawn * this._points;
+		const count = drawn * this._points;
+		this._deformPass.count = count;
+		this._copyPass.count = count;
+		const grew = drawn > this._deformed;
+		if ( changed || grew ) {
+
+			// previous = last frame's pose, then the new one. The first time, or when only the LOD
+			// grew, there is no motion: previous = current. (Strands LOD adds during a moving frame
+			// start from stale previous points for that one frame; they fade in anyway.)
+			if ( this._deformed ) renderer.compute( this._copyPass );
 			renderer.compute( this._deformPass );
-			this._deformed = changed || this.alwaysDeform ? drawn : Math.max( this._deformed, drawn );
+			if ( ! this._deformed || ! changed ) renderer.compute( this._copyPass );
+			this._deformed = changed ? drawn : Math.max( this._deformed, drawn );
+			this._still = false;
+
+		} else if ( ! this._still ) {
+
+			// the first frame without a new pose: previous = current, so the motion vectors stop
+			renderer.compute( this._copyPass );
+			this._still = true;
 
 		}
 
@@ -278,7 +315,7 @@ export class HairGuides {
 	dispose( renderer ) {
 
 		const attributes = renderer?._attributes;
-		if ( attributes ) for ( const a of [ this.rest, this.current, this.frame, this.strands, this.deformed?.pos, this.deformed?.tan ] ) if ( a ) attributes.delete( a );
+		if ( attributes ) for ( const a of [ this.rest, this.current, this.frame, this.strands, this.deformed?.pos, this.deformed?.tan, this.deformed?.previous ] ) if ( a ) attributes.delete( a );
 
 	}
 

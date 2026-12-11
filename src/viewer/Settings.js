@@ -46,6 +46,8 @@ function captureGroom( layer, params ) {
 		density: layer.density,
 		lod: layer.lod,
 		followMorphs: layer.followMorphs,
+		// strand simulation (scalp hair only; HairSim.js)
+		...( layer.simParams ? { followGuides: layer.simulation, simulate: layer.simulate, sim: { ...layer.simParams } } : {} ),
 		...dumpUniforms( params, GROOM_UNIFORMS )
 	};
 
@@ -73,14 +75,34 @@ function applyCards( cards, set, c ) {
 async function applyGroom( layer, params, g, { applyLod = true } = {} ) {
 
 	if ( ! layer || ! g ) return;
-	if ( g.groom && g.groom !== layer.current?.name ) {
+	// strand simulation (scalp hair): set before loading, both flags are read by load()
+	let reload = false;
+	if ( layer.simParams ) {
 
-		const entry = layer.available().find( ( e ) => e.name === g.groom );
-		if ( entry ) await layer.load( entry );
+		if ( g.sim ) Object.assign( layer.simParams, g.sim );
+		const simulate = g.simulate ?? false, follow = ( g.followGuides ?? false ) || simulate;
+		reload = simulate !== layer.simulate || follow !== layer.simulation;
+		layer.simulate = simulate;
+		layer.simulation = follow;
 
 	}
 
+	if ( g.groom && g.groom !== layer.current?.name ) {
+
+		const entry = layer.available().find( ( e ) => e.name === g.groom );
+		if ( entry ) {
+
+			await layer.load( entry );
+			reload = false;
+
+		}
+
+	}
+
+	if ( reload && layer.current ) await layer.load( layer.current );
+
 	if ( g.followMorphs !== undefined && g.followMorphs !== layer.followMorphs ) await layer.setFollowMorphs( g.followMorphs );
+
 	layer.setEnabled( g.enabled ?? true );
 	if ( g.melanin !== undefined ) layer.melanin = g.melanin;
 	if ( g.redness !== undefined ) layer.redness = g.redness;

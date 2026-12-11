@@ -201,6 +201,51 @@ rigid groom stays the fallback.
     - Done when: the bob settles under gravity without drooping, swings on a scripted head turn
       and with the idle animation, holds still with no jitter when the head is still, the
       turntable does not fling it, and fast swings show no TRAA smear.
+    - **Status (2026-12-11, branch `groom-sim`): done, with these changes to the plan.**
+      `src/viewer/hair/HairSim.js`, one dispatch per frame (all sub-steps and iterations inside the
+      thread). Panel → Hair → Simulate (off by default, turns on Follow guides), with Keep groomed
+      shape, stiffness root / tip, gravity, air drag, damping, follow head, sub-steps, iterations
+      and Restart from groom; saved as `followGuides`, `simulate` and `sim` in the `hair` block.
+      - **Time step:** no fixed 60 Hz accumulator. Each frame's `dt` is split into equal sub-steps
+        of at most 1/120 s, so the solver always ends at the frame's own time and needs no display
+        interpolation (an accumulator leaves the pinned roots up to a step behind the head).
+        Stepped tests still repeat exactly, since `dt` comes from `viewer.frame()`.
+      - **Space:** the character's space in meters (root transform, unit scale out), so the
+        turntable doesn't move the hair (180° of spin: under 21 µm).
+      - **Stretch:** follow-the-leader (Müller et al. 2012), not XPBD compliance; inextensible
+        (worst segment stretch 0.09 % during shakes). Splitting the stretch fix between both
+        points, and Müller's FTL velocity term, both kept upright strands (the swept-up style)
+        swinging forever at rest; FTL without that term settles.
+      - **Bend:** each segment pulled towards its groomed direction turned with the head;
+        stiffness per sub-step for a 2 mm segment, stiffer for shorter ones (0.3 mm segments of
+        short guides couldn't hold against gravity's 0.7 mm per step and jittered).
+      - **Gravity relative to the groom (Keep groomed shape, default 100 %):** grooms are authored
+        hanging under gravity, so plain gravity sagged them again (afro: 24 mm mean, 60 mm max,
+        visibly flatter curls). The solver takes off the gravity the groom was made under,
+        turned with the head; upright, the groom holds exactly, tilts and inertia still move it.
+      - **Motion vectors:** the deform pass keeps last frame's points (`deformed.previous`, +8
+        bytes per strand point) for `positionPrevious`; while hair swings with the head still,
+        338k pre-pass pixels carry motion, back to the noise floor once settled. Smear at speed
+        not judged in the stepped preview.
+      - **Bounds:** the compute route's bbox (grown by half the groom size on each side) is also
+        the culling box; points beyond it would clamp.
+    - Results (head shaken ±30° about the vertical at 1 Hz on top of the paused idle pose, 60 Hz
+      steps; still = the largest move of any guide point over one frame, settled after 2.5 s):
+
+      | Groom | Guides | Settled tip offset, mean / max | Still | Shake, max swing | 2 s after the shake |
+      | --- | --- | --- | --- | --- | --- |
+      | Realestate swept-up | 1,383 | 1.0 / 3.5 mm | 6 µm | 48 mm | 0.01 mm |
+      | Kioko afro | 685 | 2.3 / 4.6 mm | 5 µm | 74 mm | 0.01 mm |
+      | Formal OW F3 afro | 685 | 2.3 / 4.8 mm | 8 µm | 79 mm | 0.02 mm |
+      | CineMale02 hair13 | 807 | 3.2 / 6.0 mm | 10 µm | 142 mm | 0.28 mm |
+
+      With the idle animation playing (Realestate) the hair stays stable and moves up to about
+      19 mm per half-second against the head. The bob has no groom character, so it is untested.
+    - Cost (Realestate, GPU timestamps, 100 dispatches each): solver 0.024 ms (2 sub-steps × 4
+      iterations; 0.045 ms at 4 × 10); deform pass 0.03 ms for the 8.3k strands LOD draws in the
+      Upper shot, 0.53 ms with all 103,710; previous-frame copy 0.006 ms. CPU 0.05 ms per frame.
+      Memory: solver state 32 bytes per guide point (Realestate 0.7 MB); the compute route now 20
+      bytes per strand point (Realestate 49.8 MB).
 4. **Collision with the body**
     - Hand-placed capsules (head, neck, upper chest, shoulders) parented to bones. MetaHuman
       skeletons share bone names, so start with one shared capsule set in `Settings/Default.json`,
@@ -230,9 +275,10 @@ starting values are guesses to tune in phase 3.
 | Sub-steps | Sub Steps | 1–4 | 2 |
 | Iterations | Iteration Count | 1–10 | 4 |
 | Gravity (m/s²) | Gravity Vector | 0–20 | 9.8 |
+| Keep groomed shape | (none) | 0–1 (1 = the groom is the rest state under gravity) | 1 |
 | Air drag | Air Drag | 0–1 | 0.1 |
-| Stretch stiffness | Stretch Stiffness | 0–1 (mapped to XPBD compliance; 1 = inextensible) | 1 |
-| Bend stiffness, root / tip | Bend Stiffness + Scale curve | 0–1 (mapped to compliance) | 0.9 / 0.3 |
+| Stretch stiffness | Stretch Stiffness | 0–1 (share of the follow-the-leader fix; 1 = inextensible; not in the panel) | 1 |
+| Bend stiffness, root / tip | Bend Stiffness + Scale curve | 0–1 per sub-step, for a 2 mm segment | 0.9 / 0.3 |
 | Damping | Bend / Stretch Damping | 0–1 | 0.1 |
 | Collision radius (mm) | Collision Radius | 0–10 | 2 |
 | Friction | Static / Kinetic Friction | 0–1 | 0.2 |

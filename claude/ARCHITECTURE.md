@@ -235,6 +235,12 @@ packed file doesn't grow it; gltf-transform drops the extension, so pack after a
   LOD prefix into copies of the two strand buffers, dequantised in a bbox grown by half its size.
   Each strand point follows its 3 guides at its strand parameter, keeping its offset in the
   guide's rotating frame. Albedo noise stays on the rest shape. Off = the rigid path, unchanged.
+* Simulation (`HairSim.js`, Hair → Simulate, compute route only): one thread per guide runs all of a
+  frame's sub-steps: root pinned to the head (head transform from the groom's file space into the
+  character's space, so the turntable is ignored), drag + gravity (minus the gravity the groom was
+  authored under), bend towards the groomed direction, follow-the-leader stretch. It writes the
+  guides' pose and frames for the deform pass, which also keeps last frame's points for
+  `positionPrevious` (TRAA motion vectors).
 * LOD: coverage-preserving — draws fewer, proportionally wider strands when strands are
   sub-pixel (`lodBias` 1.5, floor 8%); on WebGPU that's just the instance count.
 * Layers: `viewer.hair` is the scalp layer (params `hairParams`) and owns the facial layers

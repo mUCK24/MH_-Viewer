@@ -164,7 +164,9 @@ time in a session the GPU wait is 1.0–1.7 s (the driver compiling the pipeline
 * The exported characters' skin roughness maps are only 512², so pore-level gloss variation is
   missing on them; Pia Head uses the 4096² MetaHuman SRM map instead (see README, Test models).
   Others can take one through Look > Head maps > Roughness (a file named *SRM* brings its specular).
-* Strands are rigid to the head bone (no simulation / collision); the bob pokes through helmets etc.
+* Strands are rigid to the head bone unless Hair → Simulate is on (scalp grooms with guides,
+  WebGPU; `claude/GROOM_SIM_PLAN.md`). The solver has no collision yet: long hair passes through
+  the shoulders, and the bob pokes through helmets etc.
 * Eyebrow hairs move/rotate with their root triangle but don't bend; extreme expressions can push
   them slightly into the skin. Motion vectors ignore the blendshape motion (slight TRAA smear while
   an expression changes).
