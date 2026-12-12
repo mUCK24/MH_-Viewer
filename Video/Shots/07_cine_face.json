@@ -1,0 +1,19 @@
+{
+	"_about": "Script 7 (2:23-2:33). CineMale02, groom only: brows, lashes, beard and moustache close up while the face animates and the light turns.",
+	"config": "Testing",
+	"model": "CineMale02 Groom",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "lit" ],
+	"duration": 10,
+	"animationTime": 20,
+	"seed": 23,
+	"lightRotation": [
+		{ "t": 0, "deg": 140, "ease": "linear" },
+		{ "t": 10, "deg": 200 }
+	],
+	"camera": [
+		{ "t": 0, "shot": "face", "azimuth": -32, "elevation": -3, "distance": 1.4, "offset": [ 0, -0.01, 0 ], "ease": "in" },
+		{ "t": 10, "shot": "face", "azimuth": -12, "elevation": -2, "distance": 1.15, "offset": [ 0, -0.01, 0 ] }
+	]
+}

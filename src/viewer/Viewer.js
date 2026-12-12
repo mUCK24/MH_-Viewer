@@ -6,9 +6,15 @@ import { Studio } from './Studio.js';
 import { PostFX } from './PostFX.js';
 import { Character } from './Character.js';
 import { applySkinLook } from './materials/SkinMaterial.js';
+import { gltfMaterials } from './materials/CharacterMaterials.js';
 import { HairStrands } from './hair/HairStrands.js';
 import { HairCards } from './hair/HairCards.js';
+import { applyEyeMaps } from './EyeMaps.js';
+import { applyTeethMaps } from './TeethMaps.js';
+import { applyBlinkMaps } from './AnimatedMaps.js';
+import { applyPackHeadMaps } from './HeadMaps.js';
 import { DEFAULTS } from './defaults.js';
+import { retainPipelines } from './RetainPipelines.js';
 
 export const QUALITY = {
 	low: { label: 'Low', pixelRatio: 1, shadow: 2048, ao: 'gtao', contactShadows: false, bloom: false, sharpen: false },
@@ -60,6 +66,7 @@ export class Viewer {
 		renderer.shadowMap.type = THREE.PCFShadowMap; // soft via shadow.radius
 		this.container.appendChild( renderer.domElement );
 		await renderer.init();
+		retainPipelines( renderer ); // a character switch reuses the compiled shaders
 		this.renderer = renderer;
 		this.backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2';
 
@@ -112,7 +119,9 @@ export class Viewer {
 
 	resize() {
 
-		const w = this.container.clientWidth, h = this.container.clientHeight;
+		// a recording (Recorder.js) renders at its own fixed size, whatever the window does
+		const fixed = this.fixedSize;
+		const w = fixed?.width ?? this.container.clientWidth, h = fixed?.height ?? this.container.clientHeight;
 		if ( ! w || ! h ) return;
 		this.camera.aspect = w / h;
 		this.camera.updateProjectionMatrix();
@@ -135,22 +144,73 @@ export class Viewer {
 
 	}
 
-	async loadModel( url, name = 'model' ) {
+	/**
+	 * Loads a character. `prepare` (optional, async) runs once it is set up and before its shaders
+	 * compile: settings applied there (lights, grooms, post) are compiled with it instead of
+	 * recompiling in the first frames.
+	 */
+	async loadModel( url, name = 'model', { prepare = null } = {} ) {
 
 		this.emit( 'loading', { name, progress: 0 } );
 		const ch = this.character;
+		const anisotropy = this.renderer.getMaxAnisotropy?.() ?? 8;
+
+		// the idle clip downloads and parses alongside the character (kept for the session)
+		if ( this.idleAnimation ) ch.loadClipSource( this.idleAnimation ).catch( () => {} );
+
+		// the character joins the scene only when it is complete (reveal): the render loop would
+		// otherwise compile its shaders in between the steps below, some for materials replaced moments
+		// later (teeth, render modes, settings)
 		await ch.load( url, ( p ) => this.emit( 'loading', { name, progress: p } ) );
-		this.scene.add( ch.root );
+
+		// Unreal's baked eye and closed-lid maps for this character, when there are any (Models/Eyes,
+		// Face), and the common teeth set (Models/Teeth): each is optional, all load together
+		const optional = async ( label, apply ) => {
+
+			try {
+
+				return await apply();
+
+			} catch ( e ) {
+
+				console.warn( `${label} failed:`, e );
+				return null;
+
+			}
+
+		};
+
+		// a character file (CharacterPack.js) carries its own: those apply whatever the file is called
+		const packed = ( folder ) => {
+
+			const list = ch.pack?.files.filter( ( f ) => f.folder === folder ).map( ( f ) => [ f.name, f.file ] );
+			return list?.length ? list : null;
+
+		};
+
+		[ this.eyeMaps, this.teethMaps, this.blinkMaps ] = await Promise.all( [
+			optional( 'Eye maps', () => applyEyeMaps( ch.root, name, { anisotropy, files: packed( 'Eyes' ) } ) ),
+			optional( 'Teeth maps', () => applyTeethMaps( ch.root, { anisotropy, files: packed( 'Teeth' ) } ) ),
+			optional( 'Blink maps', () => applyBlinkMaps( ch.root, name, { anisotropy, files: packed( 'Face' ) } ) )
+		] );
+		// head skin maps swapped in before the file was exported (Look > Head maps)
+		await optional( 'Head maps', () => applyPackHeadMaps( ch, ch.pack?.files, ch.pack?.settings?.headMaps ) );
 
 		this.originalMaterials = new Map();
 		ch.root.traverse( ( o ) => o.isMesh && this.originalMaterials.set( o, o.material ) );
 		this.modeMaterials = new Map();
 		if ( this.renderMode !== 'lit' ) this.setRenderMode( this.renderMode );
 
-		// strand groom: bound to the head bone while the character is still in its bind pose
+		// strand groom: bound to the head bone in the bind pose. The render loop has been running the
+		// procedural idle sway on this skeleton during the awaits above, so the head is wherever that
+		// left it: back to the bind pose first, or the groom sits that far off the head (up to ~1 cm).
+		// Both binds record their head-bone offsets synchronously, before their first await.
 		try {
 
 			this.emit( 'loading', { name, progress: 1, text: 'Loading hair…' } );
+			await this.hair.setPackGrooms( ch.pack?.files.filter( ( f ) => f.folder === 'Hair' ) );
+			ch.applyRestPose();
+			ch.root.updateMatrixWorld( true );
 			this.hairCards.bindCharacter( ch );
 			await this.hair.bindCharacter( ch, name );
 
@@ -166,7 +226,7 @@ export class Viewer {
 		this.figureHeight = ch.getFigureHeight();
 		this.focusPoint = ch.getHeadPosition( box );
 		this._rootInverseAtLoad = ch.root.matrixWorld.clone().invert(); // follows turntable rotation
-		this.studio.fit( box );
+		this.studio.fit( box, ch.bones?.head ?? null );
 
 		const size = box.getSize( new THREE.Vector3() );
 		const maxDim = Math.max( size.x, size.y, size.z );
@@ -193,11 +253,33 @@ export class Viewer {
 
 		}
 
-		// compile all pipelines up front so the first orbit doesn't hitch
-		await this.renderer.compileAsync( this.scene, this.camera );
+		await prepare?.();
 
+		// the first frame compiles what it draws: frame the figure first (what is out of view is skipped)
+		this.emit( 'loading', { name, progress: 1, text: 'Compiling shaders…' } );
 		this.frameShot( 'body', true );
+		await this.reveal( ch.root );
+
 		this.emit( 'loaded', { name, stats: ch.stats } );
+
+	}
+
+	/**
+	 * Adds an object to the scene and draws one frame right away, behind the loading screen: that
+	 * frame compiles exactly the shaders the passes draw it with (pre-pass, scene pass, shadow maps,
+	 * a new post chain), which renderer.compileAsync does not (it compiles for the canvas, which no
+	 * scene draw here uses). The GPU finishes that work before this returns, so the first frames
+	 * the viewer sees don't stall. (An async compile per pass was measured ~0.5 s slower: three
+	 * waits for each pipeline in turn.)
+	 */
+	async reveal( object ) {
+
+		const renderer = this.renderer;
+		this.scene.add( object );
+		renderer._nodes.nodeFrame.update(); // what the animation loop does before each frame
+		renderer.info.frame = renderer._nodes.nodeFrame.frameId;
+		this.frame( performance.now() );
+		await renderer.backend.device?.queue.onSubmittedWorkDone();
 
 	}
 
@@ -216,10 +298,52 @@ export class Viewer {
 
 	}
 
+	/**
+	 * Wall-clock milliseconds for time-based easing (strand LOD). A recording swaps in its own
+	 * clock, so every take of a shot sees the same times.
+	 */
+	now() {
+
+		return this.virtualNow ?? performance.now();
+
+	}
+
 	/** Camera shots: 'body', 'upper', 'face'. */
 	frameShot( shot, instant = false ) {
 
-		if ( ! this.bounds ) return;
+		const view = this.shotView( shot );
+		if ( ! view ) return;
+		const { target, distance, azimuth, elevation } = view;
+		const az = azimuth * Math.PI / 180, el = elevation * Math.PI / 180;
+		const pos = new THREE.Vector3(
+			Math.sin( az ) * Math.cos( el ), Math.sin( el ), Math.cos( az ) * Math.cos( el )
+		).multiplyScalar( distance ).add( target );
+
+		if ( instant ) {
+
+			this.camera.position.copy( pos );
+			this.controls.target.copy( target );
+			this.controls.update();
+
+		} else {
+
+			this.camAnim = {
+				fromPos: this.camera.position.clone(), toPos: pos,
+				fromTarget: this.controls.target.clone(), toTarget: target,
+				t: 0, duration: 1.1
+			};
+
+		}
+
+	}
+
+	/**
+	 * A camera shot's framing as { target, distance, azimuth, elevation } (degrees; azimuth 0 = in
+	 * front of the character, positive to its left), or null before a character is loaded.
+	 */
+	shotView( shot ) {
+
+		if ( ! this.bounds ) return null;
 		const box = this.bounds;
 		const size = box.getSize( new THREE.Vector3() );
 		const center = box.getCenter( new THREE.Vector3() );
@@ -248,33 +372,17 @@ export class Viewer {
 		}
 
 		const aspectFit = Math.max( 1, ( height * 0.6 ) / ( height * this.camera.aspect ) );
-		const dist = ( height * 0.5 * aspectFit ) / Math.tan( fov / 2 );
-		const az = azimuth * Math.PI / 180, el = elevation * Math.PI / 180;
-		const pos = new THREE.Vector3(
-			Math.sin( az ) * Math.cos( el ), Math.sin( el ), Math.cos( az ) * Math.cos( el )
-		).multiplyScalar( dist ).add( target );
-
-		if ( instant ) {
-
-			this.camera.position.copy( pos );
-			this.controls.target.copy( target );
-			this.controls.update();
-
-		} else {
-
-			this.camAnim = {
-				fromPos: this.camera.position.clone(), toPos: pos,
-				fromTarget: this.controls.target.clone(), toTarget: target,
-				t: 0, duration: 1.1
-			};
-
-		}
+		const distance = ( height * 0.5 * aspectFit ) / Math.tan( fov / 2 );
+		return { target, distance, azimuth, elevation };
 
 	}
 
 	setRenderMode( mode ) {
 
 		this.renderMode = mode;
+		// 'standard': the strands give way to the model's own hair cards, as three.js would show the file
+		this.hair?.setRenderHidden( mode === 'standard' );
+		this.hair?.setRenderMode( mode );
 		if ( ! this.character.root ) return;
 
 		this.character.root.traverse( ( o ) => {
@@ -284,6 +392,16 @@ export class Viewer {
 			if ( mode === 'lit' ) {
 
 				o.material = orig;
+				return;
+
+			}
+
+			if ( mode === 'standard' ) {
+
+				const gltf = gltfMaterials.get( o );
+				const key = ( gltf ?? orig ).uuid + mode;
+				if ( ! this.modeMaterials.has( key ) ) this.modeMaterials.set( key, makeStandardMaterial( gltf ) );
+				o.material = this.modeMaterials.get( key );
 				return;
 
 			}
@@ -372,6 +490,7 @@ export class Viewer {
 
 		this.controls.update( dt );
 		this.character.update( dt, t );
+		this.studio.updateAim(); // lights follow the head bone
 
 		// autofocus depth of field on the eyes (portrait convention), measured along the view axis
 		if ( this.focusPoint ) {
@@ -388,6 +507,37 @@ export class Viewer {
 		this.emit( 'frame', dt );
 
 	}
+
+}
+
+/**
+ * The 'standard' comparison: the glTF material exactly as GLTFLoader built it (three.js's
+ * MeshStandardMaterial / MeshPhysicalMaterial, the file's own textures, alpha mode and sidedness), with
+ * one fix: these exports repeat the base colour in the emissive slot (a bake trick for unlit
+ * viewers), which would make every surface glow flat. A genuine emissive texture is kept. Meshes
+ * without a glTF material (card clip copies the viewer adds) are hidden.
+ */
+function makeStandardMaterial( gltf ) {
+
+	if ( ! gltf ) {
+
+		const m = new THREE.MeshBasicNodeMaterial();
+		m.visible = false;
+		return m;
+
+	}
+
+	const m = gltf.clone();
+	const sameImage = m.emissiveMap && m.map && ( m.emissiveMap === m.map || m.emissiveMap.source === m.map.source );
+	if ( sameImage ) {
+
+		m.emissiveMap = null;
+		m.emissive.setRGB( 0, 0, 0 );
+
+	}
+
+	m.userData.role = 'standard';
+	return m;
 
 }
 

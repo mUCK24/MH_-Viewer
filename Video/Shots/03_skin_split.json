@@ -1,0 +1,17 @@
+{
+	"_about": "Script 3 (0:37-0:47). Face, key light from the side, a quick push in from a little further out. Edit: split screen at the nose, standard left / lit right.",
+	"config": "Testing",
+	"model": "Pia Head",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "standard", "lit" ],
+	"duration": 10,
+	"animationTime": 29,
+	"seed": 11,
+	"follow": "head",
+	"lightRotation": 180,
+	"camera": [
+		{ "t": 0, "shot": "face", "azimuth": 6, "elevation": 2, "distance": 1.15 },
+		{ "t": 10, "shot": "face", "azimuth": 20, "elevation": 2, "distance": 0.97 }
+	]
+}

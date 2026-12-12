@@ -112,7 +112,9 @@ export function writeHair( file, { strands, widths, rootUVs = null, points, targ
 	}
 
 	const size = max.map( ( v, c ) => Math.max( v - min[ c ], 1e-6 ) );
-	const maxWidth = Math.max( ...widths, 1e-7 );
+	// a loop, not Math.max( ...widths ): a spread of ~125k strands overflows the call stack
+	let maxWidth = 1e-7;
+	for ( const w of widths ) if ( w > maxWidth ) maxWidth = w;
 	const name = Buffer.from( target, 'utf8' );
 
 	const headerBytes = 52 + align4( name.length );
@@ -171,6 +173,57 @@ export function writeHair( file, { strands, widths, rootUVs = null, points, targ
 
 	fs.writeFileSync( file, buf );
 	return { bytes: buf.length, count, points, min, max, maxWidth };
+
+}
+
+/** Reads a .hair file back to writeHair's input (positions dequantised, in the file's shuffled order). */
+export function readHair( file ) {
+
+	const buf = fs.readFileSync( file );
+	if ( buf.toString( 'ascii', 0, 4 ) !== HAIR_MAGIC ) throw new Error( `${file}: not a .hair file` );
+	const count = buf.readUInt32LE( 8 ), points = buf.readUInt32LE( 12 );
+	const min = [ 0, 1, 2 ].map( ( c ) => buf.readFloatLE( 16 + c * 4 ) );
+	const max = [ 0, 1, 2 ].map( ( c ) => buf.readFloatLE( 28 + c * 4 ) );
+	const size = max.map( ( v, c ) => Math.max( v - min[ c ], 1e-6 ) );
+	const maxWidth = buf.readFloatLE( 40 ), hasUV = buf.readUInt32LE( 44 ) & 1, nameBytes = buf.readUInt32LE( 48 );
+	const target = buf.toString( 'utf8', 52, 52 + nameBytes );
+
+	let o = 52 + align4( nameBytes );
+	const strands = [];
+	for ( let si = 0; si < count; si ++ ) {
+
+		const s = new Float32Array( points * 3 );
+		for ( let i = 0; i < points * 3; i ++, o += 2 ) s[ i ] = min[ i % 3 ] + buf.readUInt16LE( o ) / 65535 * size[ i % 3 ];
+		strands.push( s );
+
+	}
+
+	o = 52 + align4( nameBytes ) + align4( count * points * 6 );
+	let rootUVs = null;
+	if ( hasUV ) {
+
+		rootUVs = [];
+		for ( let si = 0; si < count; si ++, o += 4 ) rootUVs.push( [ buf.readUInt16LE( o ) / 65535, buf.readUInt16LE( o + 2 ) / 65535 ] );
+
+	}
+
+	const widths = [];
+	for ( let si = 0; si < count; si ++, o += 2 ) widths.push( buf.readUInt16LE( o ) / 65535 * maxWidth );
+	return { strands, widths, rootUVs, points, target };
+
+}
+
+/** Joins several .hair files of one target into one (same points per strand; reshuffled, so any prefix stays a uniform subsample). */
+export function mergeHair( files, out ) {
+
+	const parts = files.map( readHair );
+	const points = parts[ 0 ].points;
+	if ( parts.some( ( p ) => p.points !== points ) ) throw new Error( `mergeHair: ${files.join( ', ' )} differ in points per strand` );
+	const uv = parts.every( ( p ) => p.rootUVs );
+	return writeHair( out, {
+		strands: parts.flatMap( ( p ) => p.strands ), widths: parts.flatMap( ( p ) => p.widths ),
+		rootUVs: uv ? parts.flatMap( ( p ) => p.rootUVs ) : null, points, target: parts[ 0 ].target
+	} );
 
 }
 

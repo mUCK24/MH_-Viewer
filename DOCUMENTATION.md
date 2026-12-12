@@ -54,7 +54,7 @@ the page to view it.
 
 | Section | Controls |
 | --- | --- |
-| **Model** | Character picker, plus loading a local file |
+| **Model** | Character picker, loading a local file, and **Export character file** (one `.glb` to send, see section 5) |
 | **Config** | Save / Reset / Export / Import of the shared config (see section 3) |
 | **Lighting** | Light preset, light rotation, light strength, environment, exposure, tone mapping, shadow softness, floor shadow, backdrop colours |
 | **Character** | Expression presets, jaw open, turntable speed, **camera FOV** |
@@ -81,6 +81,16 @@ the page to view it.
 * **Face animation:** blendshape animations exported from Unreal.
 
 ---
+
+### Sharing a view-only showcase
+
+To show characters to people who should not touch the shaders, run `npm run build:showcase` and zip
+the `dist-showcase/` folder (about 12 MB: it contains no characters). Send it along with the character
+files you exported (Settings > **Export character file**). The recipient double-clicks **Start
+Showcase.bat** (Chrome or Edge, nothing to install), then opens or drags in the character `.glb`
+files. The showcase uses the Testing config (`Settings/Testing.json`) as saved, animation included
+(with no body clip set, characters stand in the A-pose); **Config…** loads another config `.json`. It has character switching, camera shots,
+turntable, screenshot and fullscreen, and no settings panel or render modes.
 
 ## 3. The shared config (`Settings/Default.json`)
 
@@ -171,11 +181,32 @@ close-up without strand hair, and about 12 ms with a full strand haircut (35k st
 
 | Content | Where | Notes |
 | --- | --- | --- |
-| **Characters** | `Models/*.glb` | They show up automatically. In dev, the full version of every character in the external library folder is listed too. That folder defaults to `O:/Projects/MH2Web/viewer/public`; set the `CHARACTER_LIBRARY` environment variable to use another one (one character per folder; `*_Lite.glb` is skipped) |
-| **Body animations** | `Animations/*.fbx` or `.glb` | Retargeted by bone name (Unreal / MetaHuman skeleton). Export from Unreal with `scripts/ue_export_anim_fbx.py` |
+| **Characters** | `Models/*.glb` | They show up automatically. In dev, the full version of every character in the external library folder is listed too. That folder defaults to `O:/Projects/MH2Web/viewer/public`; set the `CHARACTER_LIBRARY` environment variable to use another one (one character per folder; `*_Lite.glb` is skipped). Characters with large textures: keep the original in `Models/Source/` and run `node scripts/ktx2-textures.mjs Models/Source/<name>.glb Models/<name>.glb` (needs [KTX-Software](https://github.com/KhronosGroup/KTX-Software/releases)); the GPU then needs a quarter of the memory for those textures |
+| **Body animations** | `Animations/*.glb` (or `.fbx`) | Retargeted by bone name (Unreal / MetaHuman skeleton). Export from Unreal with `scripts/ue_export_anim_fbx.py` into `Animations/Source`, then convert with `node scripts/fbx2glb.mjs <in.fbx> <out.glb>` (a tenth the size, loads in milliseconds) |
 | **Face animations** | `FaceAnimations/*.json` | Blendshape curves exported from Unreal with `scripts/ue_export_face_anim.py`. A face file with the **same name** as a body clip plays in sync with it (e.g. `MetaHuman Idle`) |
 | **Strand hair** | `Hair/*.hair` | Converted from Unreal grooms; see `claude/GROOM_PIPELINE.md` |
 | **Look** | `Settings/Default.json` | Set it up in the panel and click Save |
+
+**Sending a character as one file.** A character file is a normal `.glb` that also carries the
+strand grooms it wears, its Unreal eye / teeth maps, any face maps swapped in under **Look > Head maps**
+(Testing mode: base colour, normal, roughness, and the normal green flip; compressed to KTX2 like the
+characters' own head maps, roughness at 2048², when exported from the dev server with KTX-Software
+installed: allow about a minute the first time) and its look (skin, eyes,
+teeth, lashes, cloth, grooms and hair colour). It carries **no animation**: any
+glTF animation clips in the source `.glb` are removed on export (the viewer and the showcase play
+their own idle). To make one, load the character, set its look, and click **Look > Model >
+Export character file**: it downloads `<name>.glb`. To batch several (look taken from
+`Settings/Default.json`):
+
+```
+node scripts/pack-character.mjs Models/Kioko_Groom.glb Export/Kioko_Groom.glb
+```
+
+The receiver opens it in the viewer like any `.glb` (drag & drop, **Open .glb…**, or put it in
+`Models/`): the grooms and maps inside are used whatever the file is called, and its look goes on
+top of the receiver's shared config. Lighting, post processing and quality stay the receiver's.
+Other glTF viewers open it as a plain character. Pack after any KTX2 conversion: tools that rewrite
+the glTF drop the extras.
 
 **Recommended export settings for best quality:** 4K head textures, a clean albedo (no baked AO or
 lighting), and KTX2 textures with Meshopt geometry (see `README.md`).
@@ -197,6 +228,7 @@ src/viewer/PostFX.js        post processing
 src/viewer/Character.js     loading, animation, expressions, face animation, idle face
 src/viewer/Retarget.js      animation retargeting
 src/viewer/Settings.js      config capture / apply
+src/viewer/CharacterPack.js one-file characters (grooms, eye maps, look inside the .glb); ExportCharacter.js writes one
 src/viewer/materials/       Skin, Eye, Cloth, Teeth shaders + material classification
 src/viewer/hair/            strand hair and hair cards
 scripts/                    Unreal / groom export tools

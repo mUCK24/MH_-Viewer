@@ -18,6 +18,11 @@ Run headless (no project changes, the plugin is only enabled for this session):
   -GroomDumpOut=<folder>; each is written to <folder>/<asset name>.ucurves (":points" per asset
   overrides -GroomDumpPoints).
 
+  Many grooms (or several with the same asset name): -GroomDumpList=<file>, one per line,
+  `<asset> <points> <output name>`, with -GroomDumpOut=<folder>: each is written to
+  <folder>/<output name>.ucurves; files already there are skipped (re-run after a crash), and memory
+  is freed every few grooms.
+
   The -ini override stops the plugin's start-up pip install (it would download PyTorch, ~2.5 GB,
   into <Project>/Intermediate/PipInstall); this script needs none of those packages.
   From Git Bash, set MSYS_NO_PATHCONV=1 or /Game/... is rewritten into a Windows path.
@@ -50,6 +55,30 @@ def arg( name, default ):
 ASSETS = arg( 'GroomDumpAsset', '/Game/MetaHumans/Pia/Grooms/Hair_M_BobStraight' ).split( ',' )
 OUT_ARG = arg( 'GroomDumpOut', 'groom.ucurves' )
 DEFAULT_POINTS = int( arg( 'GroomDumpPoints', '24' ) )
+LIST = arg( 'GroomDumpList', '' )
+
+# ( asset, points, output file )
+JOBS = []
+if LIST:
+
+	with open( LIST ) as f:
+
+		for line in f:
+
+			parts = line.split()
+			if len( parts ) >= 3:
+
+				JOBS.append( ( parts[ 0 ], int( parts[ 1 ] ), os.path.join( OUT_ARG, parts[ 2 ] + '.ucurves' ) ) )
+
+	os.makedirs( OUT_ARG, exist_ok = True )
+
+else:
+
+	for spec in ASSETS:
+
+		asset, _, points = spec.strip().partition( ':' )
+		name = asset.split( '/' )[ -1 ].split( '.' )[ 0 ]
+		JOBS.append( ( asset, int( points ) if points else DEFAULT_POINTS, os.path.join( OUT_ARG, name + '.ucurves' ) if len( ASSETS ) > 1 else OUT_ARG ) )
 
 # the asset being dumped (the controller callbacks read these)
 OUT = OUT_ARG
@@ -122,12 +151,20 @@ else:
 
 	controller = GroomDumpController()
 
-for spec in ASSETS:
+for i, ( asset, POINTS, OUT ) in enumerate( JOBS ):
 
-	asset, _, points = spec.strip().partition( ':' )
-	POINTS = int( points ) if points else DEFAULT_POINTS
+	if LIST and os.path.exists( OUT ) and os.path.getsize( OUT ) > 20:
+
+		continue
+
 	name = asset.split( '/' )[ -1 ].split( '.' )[ 0 ]
-	OUT = os.path.join( OUT_ARG, name + '.ucurves' ) if len( ASSETS ) > 1 else OUT_ARG
 	unreal.log( f'[GroomDump] dumping {asset} -> {OUT}' )
 	path = asset if '.' in asset.split( '/' )[ -1 ] else asset + '.' + name
 	unreal.SystemLibrary.execute_console_command( None, f'HairCardSolver.CacheGroom {path}' )
+	if not os.path.exists( OUT ):
+
+		unreal.log_error( f'[GroomDump] FAILED {asset}: nothing written' )
+
+	if i % 8 == 7:
+
+		unreal.SystemLibrary.collect_garbage()

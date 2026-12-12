@@ -1,0 +1,17 @@
+{
+	"_about": "Script 4. Close-up of her left eye with the lashes and brow in frame; the camera slides sideways (iris parallax, moving highlight). Blinks at 0.25 s and 0.75 s, looks down 6-9 s, blinks at 22.7 s and 25 s. Keep the camera within about 20 degrees: further round, the turned head shows the sclera at a grazing angle, where white blotches flicker in its corner.",
+	"config": "Testing",
+	"model": "Pia Head",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "standard", "lit" ],
+	"duration": 27,
+	"animationTime": 29.5,
+	"seed": 42,
+	"follow": "head",
+	"lightRotation": 180,
+	"camera": [
+		{ "t": 0, "shot": "face", "azimuth": -10, "elevation": 3, "distance": 0.3, "offset": [ 0.028, 0.012, 0.012 ] },
+		{ "t": 27, "shot": "face", "azimuth": 20, "elevation": 2, "distance": 0.27, "offset": [ 0.028, 0.012, 0.012 ] }
+	]
+}

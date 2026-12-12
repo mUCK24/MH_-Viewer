@@ -35,16 +35,26 @@ first caster is `keyLight` and drives the screen-space contact shadows unless it
 (they trace towards the light's target). A preset change rebuilds the lights and drops the edits;
 the environment's softboxes (reflections) belong to the preset and don't move with the lights.
 
+Every light is placed around and aimed at `studio.aim`: by default the character's `head` bone,
+followed every frame (`studio.updateAim()` after the character update; animation, turntable), or
+the centre of the bounds (Look > Lights > Aim at, `setAimMode( 'head' | 'body' )`, saved as
+`lighting.aim`; old configs without it get the head). Directional lights only change their shadow
+frustum with it (centred on the aim point, grown by its distance from the bounds centre so the
+whole figure and the floor shadow stay in); point / spot lights move with it and spots point at it.
+The gizmo handles sit around the aim point too.
+
 **Light gizmo** (`LightGizmo.js`): a ball per light in its colour plus three's `TransformControls`
 on the selected one; a click without dragging selects a ball. Directional balls sit on a sphere of
 1.2 radii and settle back onto it after a drag (only the direction counts); point / spot balls sit
-at the light, so a drag also sets the distance (`studio.setLightFromPoint`). It lives in its own
+at the light, so a drag also sets the distance (`studio.setLightFromPoint`). Spot lights also show a
+wireframe cone (`coneGeometry`: outer ring at the cone angle, inner ring where the penumbra starts,
+reaching 1.15 × the distance to the character), rebuilt when angle or penumbra change. It lives in its own
 overlay scene drawn onto the canvas after the post pipeline (tone mapping and output colour space
 switched off for that call, or three renders through its framebuffer target and replaces the
 frame), so it adds nothing to the render passes and is never blurred or hidden.
 
-`TRAA` resolves every alpha-hashed surface (lashes, hair cards, strand hair) — that's why nothing
-in the project uses alpha blending for hair.
+`TRAA` resolves every alpha-hashed surface (lashes, hair cards, scalp strand hair). The one
+exception is facial strand hair (brows, beards, moustaches), which is alpha blended: see Strand hair.
 
 ## Character pipeline
 
@@ -55,7 +65,7 @@ in the project uses alpha blending for hair.
 | --- | --- | --- |
 | hidden | hide, proxy, collision | mesh hidden |
 | eyeOcclusion | occlusion, tearline | black multiply overlay |
-| hairCard | lash, brow, hair, beard, goatee…; or a blend / mask material whose colour texture is `T_Hair_C`, `T_Facial_*` | cards: `HairCardMaterial` (below); lashes / peach fuzz: MeshPhysical, alphaHash, double-sided |
+| hairCard | lash, brow, hair, beard, goatee…; or a blend / mask material whose colour texture is `T_Hair_C`, `T_Facial_*` | cards: `HairCardMaterial` (below); lashes: `LashMaterial` (below); peach fuzz: MeshPhysical, alphaHash, double-sided |
 | eye | eye, iris, cornea, sclera | `EyeMaterial` (falls back to a clearcoat material) |
 | mouth | teeth, tongue… | `TeethMaterial` (teeth / mouth atlas; below), else MeshPhysical |
 | skin | skin, head, face, body… | `SkinMaterial` |
@@ -65,13 +75,45 @@ Skinning has no 4-influence limit (`src/viewer/skinning/MultiInfluenceSkinning.j
 extra glTF joint/weight sets (JOINTS_1.., WEIGHTS_1..) get every set packed into two interleaved
 buffers (`skinIndexN*` / `skinWeightN*`, the original weights restored and renormalised), and a
 patched `NodeMaterial.setupPosition` skins them with all influences (position, normal, tangent,
-previous-frame position for TRAA). Meshes using ≤ 4 influences stay on three's skinning; CPU
-helpers (bounds, `getVertexPosition`) still use the first 4. Chinese F V1 uses up to 12 influences,
+previous-frame position for TRAA). Meshes using ≤ 4 influences take the same path with their
+`skinIndex` / `skinWeight`, not three's skinning: its bone-matrix buffers are unnamed, so every build
+of a skinned shader got a fresh `NodeBuffer_<id>` in its WGSL and no two builds (passes, characters)
+shared a compiled shader. Ours are named (`boneMatrices`, `previousBoneMatrices`), and the same
+patch names three's morph-weight buffer (`morphTargetInfluences`, Morph.js), which had the same
+problem for every morphed mesh (head, eyes, lashes, teeth and their shadow passes). CPU helpers (bounds,
+`getVertexPosition`) still use the first 4. Chinese F V1 uses up to 12 influences,
 Firefighter M 8, Pia's file only has 4.
 
 Then `normalizeUnits()` scales cm/mm exports to meters (root scale `unitScale`, 0.01 for MetaHumans),
 bones are indexed (`head`, `neck_01`…), morph targets are indexed by short name
 (`CTRL_expressions_browRaiseInL` → `browRaiseInL`).
+
+**Load order** (`Viewer.loadModel`): the idle clip starts downloading with the character
+(`Character.loadClipSource`, kept for the session, so a switch only re-runs the ~15 ms retarget); the
+baked eye / teeth / blink maps load together; hair binds in the bind pose; the idle starts; the
+caller's settings are applied (`prepare`, main.js); only then does the character join the scene
+(`Viewer.reveal`), drawn once behind the loader so that frame compiles exactly the shaders the
+passes use, and the GPU finishes before the loader hides. Until then the render loop never sees it,
+so it doesn't compile shaders for half-set-up materials. `renderer.compileAsync` is not used: it
+compiles for the canvas, which no scene draw here uses (PostFX renders into its own MRT targets), so
+its pipelines all went unused. An async compile per pass (renderer state set as each PassNode sets
+it) did match, but was ~0.5 s slower than the warm-up frame: three waits for each pipeline in turn.
+`PostFX.rebuild()` keeps the current graph when the settings haven't changed (they're re-applied on
+every switch; a new graph recompiles every post shader). `retainPipelines` (`RetainPipelines.js`,
+installed in `Viewer.init`) keeps unused render pipelines (up to 300, oldest released first) and all
+shader programs, where three releases them as soon as the last object using them is gone: the driver
+then had to compile a character's pipelines again on every load, even with identical shader code.
+
+**Character files** (`CharacterPack.js`): a `.glb` may carry the `MH3DV_character_pack` extension,
+files appended to its binary chunk (`Hair/*.hair`, `Eyes/`, `Teeth/`, `Face/` maps) plus a look
+(the character sections of a settings snapshot, `lookSettings`). `Character.load` reads it into
+`character.pack` (Files); `Viewer.loadModel` hands each folder to the map loaders (`files`: used
+whatever the model is called, instead of the by-name library match) and the grooms to
+`HairStrands.setPackGrooms` (listed first in `available()`, keyed `pack:<file>`); main.js applies
+the look after the shared config. `ExportCharacter.js` writes one for the loaded character (only
+drawn grooms: a layer keeps its last `current` on a character without one) and
+`scripts/pack-character.mjs` batches it. `packGlb` replaces an earlier pack, so re-exporting a
+packed file doesn't grow it; gltf-transform drops the extension, so pack after any KTX2 conversion.
 
 ## Materials
 
@@ -82,6 +124,18 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
   the diffuse irradiance (diffuse light / albedo, assigned in the lighting model's `finish`) and
   the view z (< 0 marks skin) to the scene pass' `sss` target; every other material writes
   (0, 0, 0, 1), which also replaces the skin under blended hair / cloth.
+* **Packed SRM specular**: when the skin's roughness texture is a MetaHuman SRM(F) map (glTF
+  material extras `packedSpecular: "r"`, or a Head maps roughness file named `*SRM*`), its red
+  channel is the specular. `setPackedSpecular( mean )` takes the channel's skin average, and
+  red / mean (×Cavity) replaces the albedo-derived cavity as specular occlusion, so the Specular
+  level stays as tuned and each pore gets its own highlight strength. G stays the roughness, B
+  (metalness) is ignored at metalness 0.
+* **Pore detail**: the per-channel normal softening (`normalBlur`, panel Softness) is the cheap
+  stand-in for scattering, so it is scaled by (1 − SSS amount) while SkinScatter runs
+  (`skinScreenScatter`, set by PostFX); both at once blurred the pores away. The skin normal map
+  has its own texture node (`SkinMaterial.setupNormal`, following `material.normalMap` so Head maps
+  swaps still work) sampled with a mip bias of −`poreDetail` (default 0.75): at portrait framing
+  pores are 1–2 px and the GPU's mip choice averaged them out; TRAA resolves the shimmer.
 * **SkinScatter** (screen-space subsurface scattering with Burley's normalized diffusion, like
   Unreal's Subsurface Profile in Burley mode and Unity HDRP): one pass, 32 taps on a disk around
   each skin pixel. Radii are importance-sampled from the red profile (Fibonacci spiral, rotated per
@@ -104,9 +158,57 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
   0.5,0.5, radius ≈ 0.152). `prepareEyeGeometry()` fits, per eyeball, centre / gaze axis / UV→eye
   mapping and stores them as attributes (`tangent` = +u axis so it is skinned; interleaved
   `eyeCoord`/`eyeUVCenter`/`eyeUVMap`). The shader rebuilds the eye frame, refracts the view ray
-  (IOR 1.336) onto a recessed iris plane, remaps the pupil, adds limbal ring, concave-iris caustic,
-  sclera normal map, wet clear-coat cornea, pupil colour and iris recolouring. Uniforms
-  `eyeParams`.
+  (IoR 1.41) onto a recessed iris plane, remaps the pupil, adds limbal ring, pupil colour and iris
+  recolouring. Shading follows Unreal's MetaHuman eye (`M_eye_eyeball_unified` at High / Epic + the
+  Eye shading model's EyeBxDF), read from the material graph and its MetaHuman preset instance:
+  - one GGX lobe (F0 ≈ 0.028, `corneaRoughness`, Unreal's 0.075) on the smooth cornea / the sclera
+    normal map, no separate iris specular and no clear coat;
+  - iris diffuse = N·L on the iris normal (plane, slightly cupped, + the baked iris normal map) ×
+    the caustic lobe `0.8 + 0.2 (p + 1) · sat(causticN·L)^p`, `p = mix(12, 1, irisNoL)`, the
+    caustic normal leaning from the iris plane to −N with `pow(r / CorneaSize · 0.15, 0.35)`
+    (`EyeLightingModel`, iris / caustic normals and the iris mask are handed over like the skin's
+    specular occlusion);
+  - "caustics compensation": iris albedo × up to 2.5 by a Fresnel (exponent 2.25) on a cupped
+    normal, so the iris brightens where the cornea is seen edge-on;
+  - sclera: Lambert + energy-normalised wrap (`scleraScatter`, Unreal's Transmission Spread 0.12);
+  - masks as Unreal's `MF_circularMask` (Cornea Size 0.165, iris mask −0.01 / softness 0.0628,
+    cornea softness 0.055) when the baked maps are used; a crisp edge at the painted limbus otherwise.
+  Unreal's "fake AO" (`T_Shared_Eye_AO`) is its Low / Medium path only (`UseSimpleShading` off at
+  High / Epic), so it is not used. Iris normal-map frame on the iris plane = the inverse of the eye
+  → uv map (`d(xy)/du`, `d(xy)/dv`); Unreal's normal maps stay DirectX (green = +v).
+* **KTX2 maps** — the eye, blink, teeth and swapped head maps all load through `HeadMaps.loadMapTexture`:
+  an image is decoded with `createImageBitmap`; a `.ktx2` (by URL or File name) goes through the
+  character's KTX2Loader, which `Character.load` hands to `setKtx2Loader` once it knows the renderer.
+  The map folders hold both a map's image (its source) and its `.ktx2` (`scripts/ktx2-maps.mjs`):
+  `ktx2Last` orders a folder's entries so the `.ktx2` wins, and builds ship only the `.ktx2`
+  (vite.config.js `ktx2MapsOnly`). A compressed map can't be read back on the CPU: the eye and teeth
+  normals are DirectX by convention, and a head map's green flip travels in the pack's settings.
+* **Eye maps** (`src/viewer/EyeMaps.js`) — the glTF exports carry one 512² eye texture. Unreal's
+  baked eye maps (`Face/Baked/T_EyeIrisL_BC|N`, `T_EyeScleraL_BC|N`, 2k) live in `Models/Eyes` as
+  `<Character>_{Iris,Sclera}_{BC,N}.jpg`; `Viewer.loadModel` loads the set whose name starts the
+  model's file name (longest wins) and calls `EyeMaterial.setEyeMaps()`, which swaps the texture
+  nodes' values and sets `hasBakedMaps` (no recompile). The baked iris map holds the iris alone out
+  to the cornea size: sampled at `(uvIris − centre) / (2 · 0.165) + 0.5`, clamped; its painted
+  pupil is 0.125 of the map. Look > Eyes > Unreal eye maps (`eyeParams.bakedMaps`) switches back to
+  the glTF texture for comparison.
+
+* **Blink normals** (`src/viewer/BlinkNormals.js`, every skin mesh, at load): the glTF morph targets
+  carry no normals, so a closed lid kept the open lid's fold normals (facing down and in) and shaded
+  as a dark band, even in Clay mode. Only the two blink targets get normal deltas (smooth normals of
+  the closed-lid mesh − the rest mesh, on vertices welded by position across UV seams, only round the
+  ~2k vertices that move), stored as the `blinkNormalL / R` attributes. `SkinMaterial.setupPosition`
+  adds them times the live `eyeBlinkL / R` morph weights before skinning. ~6 ms a character, ~0.3 MB.
+  (Normals for every morph target through `morphAttributes.normal` worked too but cost ~0.3 s and
+  doubled the morph texture.)
+* **Blink maps** (`src/viewer/AnimatedMaps.js`, Pia only for now): a closed lid shows skin the open
+  lid folds away, painted with the fold's shadow (a dark band over the closed lid). Unreal fixes it
+  with its animated maps (MF_skin_animated, Use Delta Maps): the "cm1" colour delta is added in sRGB,
+  `sRGB( base ) + ( cm1 − 0.5 ) · 0.5`, through the T_head_wm1_msk_01 region mask (R = left lid,
+  G = right) times the head_wm1_blink_L / R curves. `SkinMaterial.setBlinkMaps()` does the same, with
+  the head mesh's own `CTRL_expressions_eyeBlinkL / R` morph weights (read per object) as the curves.
+  Maps: `Models/Face/<Character>_Blink_CM1.jpg` (T_Face_Basecolor_Animated_CM1) and the shared
+  `Models/Face/Blink_Mask.jpg`. The WM1 normal delta and the other regions (brows, squint, smile,
+  …) aren't used.
 
 ## Strand hair (`src/viewer/hair/HairStrands.js`)
 
@@ -125,6 +227,9 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
   shadow pass (ribbons face the light); `maskShadowNode` hashes coverage into the shadow map.
 * Shading: custom `LightingModel` — Kajiya-Kay diffuse with a volume-normal wrap, Marschner-style
   R / TRT (shifted tangents, per-strand sparkle) / TT (back-lit) lobes, env diffuse + spec, AO.
+  Shine scales the R / TRT highlights and the env specular from 0 (matte) up and tightens the lobes
+  (R exponent 60 → 500). Lobe gains are kept low (R 0.01, TRT 0.02 before Shine): with the
+  normalised Kajiya-Kay lobes, higher gains turned dark hair silver from Shine ≈ 0.25.
 * Colour: root → tip gradient (`tipBlend`), per-strand / clump (MaterialX noise) / along-strand
   variation, stray light strands, darker roots; melanin + redness ramps (`melaninColor`) set root
   and tip colour.
@@ -145,6 +250,17 @@ bones are indexed (`head`, `neck_01`…), morph targets are indexed by short nam
   (barycentric, via a 5 mm spatial grid). When `morphTargetInfluences` change, the bound vertices' morph deltas are summed on
   the CPU, and per strand an offset + the triangle frame's rotation quaternion + rest root go into
   an RGBA32F `DataTexture` (3 texels/strand) that the vertex shader reads with `textureLoad`.
+* Facial coverage (`HairMaterial` coverage modes): facial strands stay sub-pixel at a few %
+  coverage. Hashed or dithered, each frame held only a sparse sample and the beard existed only
+  in the TRAA history, which broke up into grainy smears whenever the camera or the face moved
+  (motion raises the current frame's weight and clips the history; blendshapes have no motion
+  vectors). So each facial layer is two meshes on one geometry:
+  * `BeardStrands` etc. (`'blend'`): alpha blended, no depth write, complete every frame. Its
+    `sss` MRT alpha is the coverage, so skin scatter keeps the skin showing through.
+  * child `BeardStrandsPrePass` (`'prepass'`): the same strands dithered per pixel and frame,
+    only in the pass whose MRT has `velocity` (it collapses to a point elsewhere), so GTAO / SSGI
+    / contact shadows still see the beard. That self-shadowing is most of a dense beard's
+    darkness; without it the blended beard looks grey-white.
 
 ## Teeth and mouth (`src/viewer/materials/TeethMaterial.js`)
 
@@ -170,8 +286,43 @@ a fully lit, fully reflective "cavity": the teeth looked like polished gold.
   * Wetness: low roughness, broken up by the papillae (texture luminance over the tongue's mean, rougher,
     weaker highlight), and a water-like F0.
 * **Gums and tongue:** a red-tinted wrapped diffuse (`TeethLightingModel`), so they look fleshy, not plastic.
-* The Look tab's **Teeth** section has Brightness, Whiteness, Gloss, Mouth shadow, Gum scatter, Tongue
-  bright, Tongue wet and Tongue shadow, saved as `teeth`.
+* The Look tab's **Teeth** section has Brightness, Teeth bright (`teethBrightness`: the teeth alone,
+  by the enamel detection or Unreal's teeth mask, so it also works on the baked maps), Whiteness,
+  Gloss, Mouth shadow, Gum scatter, Tongue bright, Tongue wet and Tongue shadow, saved as `teeth`.
+* **Unreal teeth maps** (`src/viewer/TeethMaps.js`): one set for every character,
+  `Models/Teeth/Common_Teeth_{BC,N,SRM}.jpg` (Pia's MetaHuman `Face/Baked` T_Teeth_BC / T_Teeth_N /
+  T_Teeth_SRM, with T_Teeth_Masks_001.R, the teeth mask, packed into SRM's blue). The three textures
+  load once (a module-level promise) and are marked `userData.shared`, so `Character.dispose` leaves
+  them for the next character: a switch uploads no teeth textures. An older character pack's own
+  `Teeth/` set still applies to it (freed with it); new packs and exports carry none. The cavity depth
+  is uniforms, not constants, so every character's teeth share one shader and pipeline. Every
+  TeethMaterial gets a new `TeethMaterial( params, geometry, maps )` (`setupUnrealMaps`), after
+  Unreal's M_teeth_unified in its baked mode (MI_Teeth_Baked):
+  * Colour = T_Teeth_BC, with Unreal's mouth occlusion (T_Teeth_Masks_002.R^1.5) already baked in.
+  * Specular = SRM.R (Unreal F0 = 0.08 · specular: teeth 0.09, gums / tongue 0.35), times Unreal's
+    "Dim Reflections" `smoothstep( 0, 0.05, 2 (N·V)² − 1 )` on the vertex normal (no highlight on faces
+    turned > ~45° from the view) and the cavity fade. Roughness = SRM.G (teeth 0.17, tongue 0.35).
+  * Normal = T_Teeth_N (DirectX: the glTF's normalScale with green flipped). The micro-normal
+    (T_MicroDetail001_N, 2.5 tiling at 0.2) and Unreal's 2 mm depth offset are left out.
+  * Subsurface profile (SSP_teeth_unified) → the wrap scatter on the soft tissue (1 − teeth mask).
+  * Environment light still fades with depth (Unreal gets that from the lips occluding the sky
+    light); Mouth shadow scales it. The other Teeth sliders, tuned on the painted atlas, don't apply.
+  Pia's MH2Web export has no base-colour texture on the teeth (its colour is a lit capture in the
+  emissive slot), so the painted path rendered her mouth flat grey.
+
+## Lashes (`src/viewer/materials/LashMaterial.js`)
+
+MetaHuman lashes are cards: a coverage texture times a dark colour factor, with an opacity factor > 1
+as a coverage boost, double-sided, dithered alpha (alphaHash, resolved by TRAA), no shadow casting
+(too fine for the shadow map). `LashMaterial` keeps that and adds one shared set of uniforms
+(`lashParams`), the Look tab's **Lashes** section, saved as `lashes`:
+
+* Visible (opacity × 0: every texel is dithered away).
+* Colour and Tint: recolour, keeping the texture's coverage detail (the colour factor's luminance
+  divided out); picking a colour sets Tint to 1, like the iris colour.
+* Brightness, Density (× the coverage boost: fuller or sparser lashes), Roughness (× the export's,
+  at least 0.6) and Shine (specular intensity, 0.25: strands are seen edge-on, a full dielectric
+  Fresnel turns them white).
 
 ## Cloth (`src/viewer/materials/ClothMaterial.js`)
 
@@ -227,7 +378,7 @@ have no facial joints). The Animation tab's **Face animation** section plays / p
 (speed, loop), and it's part of the saved character settings. Curve values are clamped to 0–1.
 
 **Body / face pairs:** a body clip and a face animation with the same name (`Animations/MetaHuman
-Idle.fbx` + `FaceAnimations/MetaHuman Idle.json`, Unreal's `Technical_Loops/Idle` `_b_idle` /
+Idle.glb` + `FaceAnimations/MetaHuman Idle.json`, Unreal's `Technical_Loops/Idle` `_b_idle` /
 `_f_idle` pair, 45.3 s) are paired in `main.js` (`entry.face`). `Character.play()` starts the face with
 `sync: true`, which takes its time from the body action (scaled to its length), so speed, pause, loop
 and the timeline are the body's; another body clip stops it. It's the default idle
@@ -244,7 +395,16 @@ density, LOD, follow face), post processing (`settings` switches + `uniforms` va
 because both have `grain` / `vignette`) and the animation tab (clip, speed, crossfade, loop,
 paused, face idle). Missing keys keep their current value, so partial files work.
 
-Storage (`src/main.js`): **one config for every character**, `Settings/Default.json` (`CONFIG`). Every
+**Modes** (`src/mode.js`, top bar **Viewer | Testing**): each mode has its own config, so tuning in
+testing never touches the viewer. Viewer: `Settings/Default.json`, opens `DEFAULTS.model` (null = the
+first character). Testing: `Settings/Testing.json` (until its first Save it starts from a copy of
+Default.json), opens `DEFAULTS.testModel` (Pia Head) and shows the test tools (Look > Lights with the
+gizmo, Look > Head maps; `buildPanel( …, { testing } )`). The mode comes from `?mode=viewer|testing`,
+else the last pick in this browser (localStorage `viewerMode`); switching reloads the page. The
+rendering code is the same in both.
+
+Storage (`src/main.js`): **one config for every character** per mode, `Settings/Default.json` or
+`Settings/Testing.json` (`CONFIG`). Every
 character load applies it (or the startup state while there is none), so all characters share one
 look; the panel's **Config** section **Save** overwrites it. Which groom file a layer wears (`groom`)
 is left out of the saved file, since a groom only fits its own character; everything else is shared.
@@ -255,6 +415,27 @@ Older per-character files (`Settings/<model>.json`) are no longer read. In dev, 
 reads it back fresh (`Settings/` is excluded from the watcher so saving doesn't reload the page). A
 static build bundles `Default.json` as it was at build time and saves to `localStorage` instead
 (+ **Export** to download it). **Reset** re-applies the startup state.
+
+The dev server also encodes KTX2: `POST /__ktx2?kind=map|normalMap|roughnessMap` (body: an image)
+answers it as `.ktx2`, encoded like `scripts/ktx2-textures.mjs` (both use `scripts/ktx2-encode.mjs`;
+roughness scaled to 2048²). **Export character file** sends the face maps swapped in under Look > Head
+maps through it (once per image, cached) and packs them as `Head/<kind>/<name>.ktx2`, with the skin
+averages a compressed map can't give back (`headMaps.albedoMean`, `roughnessMeans`) in the file's
+look; `HeadMaps.applyPackHeadMaps` puts them back on load. Without the dev server or `ktx`, the export
+keeps the image as it was and its status line says so.
+
+## Render modes (toolbar)
+
+`Viewer.setRenderMode()`: Lit (the custom materials), **three.js** (`standard`), Clay, Albedo,
+Normals, Wire. `standard` is the before/after comparison for demos: every mesh gets a clone of the
+material GLTFLoader made (`gltfMaterials`, recorded by `upgradeCharacter` before it replaces it;
+three's MeshStandard / MeshPhysical with the file's textures, alpha mode and sides), and the strand
+layers give way to the model's own hair cards (`HairStrands.setRenderHidden`, which leaves the
+saved `enabled` alone). The one change from the raw file: an emissive map that repeats the base
+colour (the MH2Web bake trick) is dropped, or everything glows flat. Card clip copies the viewer
+adds are hidden. Lights, shadows and post-processing stay the same in every mode, so only the
+materials and hair differ. The `*_Groom` models had their cards stripped, so in this mode they
+show no hair: compare on a model that still has its cards (Pia Head, Pia).
 
 ## UI
 

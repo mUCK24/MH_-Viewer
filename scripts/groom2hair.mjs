@@ -29,6 +29,8 @@
  *   --width-scale <k>     multiply strand widths
  *   --default-width <m>   width when the input has none (default 0.00008 m = 80 µm)
  *   --max-strands <n>     uniform decimation
+ *   --head-material <re>  with --fit: the head's material name, a regular expression (default ^head(\.\d+)?$;
+ *                         e.g. FACE_Unreal on exports whose head material isn't called Head)
  */
 
 import fs from 'node:fs';
@@ -57,6 +59,7 @@ function parseArgs( argv ) {
 		else if ( a === '--width-scale' ) opts.widthScale = parseFloat( next() );
 		else if ( a === '--default-width' ) opts.defaultWidth = parseFloat( next() );
 		else if ( a === '--max-strands' ) opts.maxStrands = parseInt( next() );
+		else if ( a === '--head-material' ) opts.headMaterial = new RegExp( next(), 'i' );
 		else rest.push( a );
 
 	}
@@ -584,7 +587,7 @@ function main() {
 
 	if ( opts.fit ) {
 
-		head = readHeadMesh( opts.fit );
+		head = readHeadMesh( opts.fit, opts.headMaterial );
 		scalp = fitToScalp( head, unitScaleFromHeight( modelHeight( opts.fit ) ) );
 		const stride = Math.max( 1, Math.floor( resampled.length / 3000 ) );
 		candidates.forEach( ( map, ci ) => {
@@ -592,15 +595,30 @@ function main() {
 			const roots = [];
 			for ( let i = 0; i < resampled.length; i += stride ) roots.push( map( resampled[ i ][ 0 ], resampled[ i ][ 1 ], resampled[ i ][ 2 ] ) );
 			const r = scalp.solve( roots );
-			console.log( `  axis candidate ${ci}: scale ${r.s.toFixed( 3 )}, mean root distance ${( r.err * 1000 ).toFixed( 1 )} mm` );
-			if ( ! fit || r.err < fit.err ) fit = { ...r, map };
+			// --align-only keeps the groom where it is: judge each convention as it stands (roots to skin),
+			// not after a scale and shift it won't get (a groom off the head can fit better turned round)
+			let asIs = 0;
+			for ( const [ x, y, z ] of roots ) asIs += scalp.surfacePoint( x, y, z )?.d ?? 1;
+			r.asIs = asIs / roots.length;
+			console.log( `  axis candidate ${ci}: scale ${r.s.toFixed( 3 )}, mean root distance ${( r.err * 1000 ).toFixed( 1 )} mm (as authored ${( r.asIs * 1000 ).toFixed( 1 )} mm)` );
+			const better = opts.alignOnly ? r.asIs < fit?.asIs : r.err < fit?.err;
+			if ( ! fit || better ) fit = { ...r, map };
 
 		} );
 
 		axis = fit.map;
 		if ( opts.alignOnly ) {
 
-			console.log( `  align only: keeping the groom's own scale and position (fit would be ×${fit.s.toFixed( 3 )}, offset ${fit.t.map( ( v ) => ( v * 1000 ).toFixed( 1 ) ).join( ', ' )} mm)` );
+			// how far that fit would move the roots (its scale is about the origin, so the offset alone says little)
+			let moved = 0;
+			for ( const st of resampled ) {
+
+				const [ x, y, z ] = axis( st[ 0 ], st[ 1 ], st[ 2 ] );
+				moved += Math.hypot( x * ( fit.s - 1 ) + fit.t[ 0 ], y * ( fit.s - 1 ) + fit.t[ 1 ], z * ( fit.s - 1 ) + fit.t[ 2 ] );
+
+			}
+
+			console.log( `  align only: keeping the groom's own scale and position (fit would be ×${fit.s.toFixed( 3 )}, offset ${fit.t.map( ( v ) => ( v * 1000 ).toFixed( 1 ) ).join( ', ' )} mm, moving the roots ${( moved / resampled.length * 1000 ).toFixed( 1 )} mm)` );
 			fit = { ...fit, s: 1, t: [ 0, 0, 0 ], alignOnly: true };
 
 		}
@@ -611,6 +629,7 @@ function main() {
 
 	// apply axis map (+ fit), then snap roots onto the scalp
 	let snapped = 0, snapSum = 0;
+	const authored = []; // --align-only: each root's distance to the skin as authored
 	const rootUVs = head?.uv ? [] : null;
 
 	for ( let si = 0; si < resampled.length; si ++ ) {
@@ -641,6 +660,7 @@ function main() {
 
 		}
 
+		if ( fit.alignOnly ) authored.push( hit.d );
 		const d = [ hit.point[ 0 ] - s[ 0 ], hit.point[ 1 ] - s[ 1 ], hit.point[ 2 ] - s[ 2 ] ];
 		// move the strand with its root (a one-point binding): rigidly for the first 3 cm, so
 		// short hair (eyebrows) keeps its angle to the skin, then fading towards the tip so long
@@ -666,6 +686,13 @@ function main() {
 	}
 
 	if ( fit ) console.log( `fit: scale ${fit.s.toFixed( 3 )}, ${snapped}/${resampled.length} roots snapped (mean ${( snapSum / Math.max( 1, snapped ) * 1000 ).toFixed( 1 )} mm)` );
+	if ( authored.length ) {
+
+		authored.sort( ( a, b ) => a - b );
+		const mm = ( v ) => ( v * 1000 ).toFixed( 1 );
+		console.log( `as authored: roots to skin median ${mm( authored[ authored.length >> 1 ] )} mm, 90 % within ${mm( authored[ Math.floor( authored.length * 0.9 ) ] )} mm (${authored.length}/${resampled.length} roots near the head)` );
+
+	}
 
 	const out = opts.out ?? path.join( 'Hair', path.basename( opts.input ).replace( /\.\w+$/, '' ) + '.hair' );
 	fs.mkdirSync( path.dirname( out ), { recursive: true } );

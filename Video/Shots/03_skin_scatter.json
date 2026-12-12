@@ -1,0 +1,20 @@
+{
+	"_about": "Script 3b (0:42-0:58). Side light across the cheek, where the scattering shows most (light rotation 120-135 measured). The noscatter take is the same shot with skin scattering off: cut or wipe from it to lit for the 'toggle'.",
+	"config": "Testing",
+	"model": "Pia Head",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "lit", { "name": "noscatter", "mode": "lit", "post": { "skinScatter": false } } ],
+	"duration": 14,
+	"animationTime": 29,
+	"seed": 13,
+	"follow": "head",
+	"lightRotation": [
+		{ "t": 0, "deg": 125 },
+		{ "t": 14, "deg": 135 }
+	],
+	"camera": [
+		{ "t": 0, "shot": "face", "azimuth": 25, "elevation": 3, "distance": 0.75 },
+		{ "t": 14, "shot": "face", "azimuth": 18, "elevation": 2, "distance": 0.62 }
+	]
+}

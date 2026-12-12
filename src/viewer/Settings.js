@@ -2,7 +2,8 @@ import { skinParams } from './materials/SkinMaterial.js';
 import { eyeParams } from './materials/EyeMaterial.js';
 import { clothParams } from './materials/ClothMaterial.js';
 import { teethParams } from './materials/TeethMaterial.js';
-import { hairParams, browParams, beardParams, mustacheParams } from './hair/HairStrands.js';
+import { lashParams } from './materials/LashMaterial.js';
+import { hairParams, browParams, lashStrandParams, beardParams, mustacheParams } from './hair/HairStrands.js';
 
 /**
  * Per-character settings: a plain JSON snapshot of everything the panel controls (lighting,
@@ -106,6 +107,7 @@ export function captureSettings( viewer ) {
 			exposure: viewer.renderer.toneMappingExposure,
 			toneMapping: viewer.toneMappingKey,
 			shadowSoftness: studio.shadowSoftness,
+			aim: studio.aimMode, // lights aim at the 'head' bone or the 'body' centre
 			floorShadow: studio.floor.material.opacity,
 			backgroundTop: dump( studio.bgTop.value ),
 			backgroundBottom: dump( studio.bgBottom.value )
@@ -121,8 +123,10 @@ export function captureSettings( viewer ) {
 		eyes: dumpUniforms( eyeParams ),
 		cloth: dumpUniforms( clothParams ),
 		teeth: dumpUniforms( teethParams ),
+		lashes: dumpUniforms( lashParams ),
 		hair: captureGroom( hair, hairParams ),
 		brows: captureGroom( hair?.brows, browParams ),
+		lashStrands: captureGroom( hair?.lashes, lashStrandParams ), // `lashes` is the card material
 		beard: captureGroom( hair?.beard, beardParams ),
 		mustache: captureGroom( hair?.mustache, mustacheParams ),
 		cards: viewer.hairCards ? { hair: captureCards( viewer.hairCards.sets.hair ), facial: captureCards( viewer.hairCards.sets.facial ) } : null,
@@ -165,6 +169,7 @@ export async function applySettings( viewer, s, { animations = [], faceAnimation
 		if ( L.exposure !== undefined ) viewer.renderer.toneMappingExposure = L.exposure;
 		if ( L.toneMapping ) viewer.setToneMapping( L.toneMapping );
 		if ( L.shadowSoftness !== undefined ) studio.setShadowSoftness( L.shadowSoftness );
+		studio.setAimMode( L.aim ?? 'head' );
 		if ( L.floorShadow !== undefined ) studio.floor.material.opacity = L.floorShadow;
 		if ( L.backgroundTop ) studio.bgTop.value.set( L.backgroundTop );
 		if ( L.backgroundBottom ) studio.bgBottom.value.set( L.backgroundBottom );
@@ -175,6 +180,7 @@ export async function applySettings( viewer, s, { animations = [], faceAnimation
 	loadUniforms( eyeParams, s.eyes );
 	loadUniforms( clothParams, s.cloth );
 	loadUniforms( teethParams, s.teeth );
+	loadUniforms( lashParams, s.lashes );
 
 	const C = s.character;
 	if ( C ) {
@@ -190,6 +196,7 @@ export async function applySettings( viewer, s, { animations = [], faceAnimation
 	await applyGroom( hair, hairParams, s.hair );
 	const facialLod = { applyLod: ( s.version ?? 1 ) >= 2 };
 	await applyGroom( hair?.brows, browParams, s.brows, facialLod );
+	await applyGroom( hair?.lashes, lashStrandParams, s.lashStrands, facialLod );
 	await applyGroom( hair?.beard, beardParams, s.beard, facialLod );
 	await applyGroom( hair?.mustache, mustacheParams, s.mustache, facialLod );
 	if ( s.cards && viewer.hairCards ) {

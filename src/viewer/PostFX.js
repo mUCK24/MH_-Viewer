@@ -12,6 +12,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
 import { SkinScatter } from './SkinScatter.js';
+import { skinScreenScatter } from './materials/SkinMaterial.js';
 
 /**
  * Frame graph (all HDR until tone mapping):
@@ -121,11 +122,20 @@ export class PostFX {
 
 		}
 
-		this.rebuild();
+		this.rebuild( true );
 
 	}
 
-	rebuild() {
+	/**
+	 * Rebuilds the frame graph for the current settings. Unchanged settings keep the current graph
+	 * (`force` rebuilds anyway): a new graph compiles all its post shaders again, and the settings
+	 * are re-applied on every character switch.
+	 */
+	rebuild( force = false ) {
+
+		const key = JSON.stringify( this.settings );
+		if ( ! force && key === this.builtSettings ) return;
+		this.builtSettings = key;
 
 		const s = this.settings;
 		const u = this.uniforms;
@@ -140,6 +150,7 @@ export class PostFX {
 
 		let color = scenePass.getTextureNode( 'output' );
 
+		skinScreenScatter.value = s.skinScatter ? 1 : 0;
 		if ( s.skinScatter ) {
 
 			// swap the skin's sharp diffuse for the scattered one, under the sharp albedo

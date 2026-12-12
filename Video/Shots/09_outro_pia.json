@@ -1,0 +1,17 @@
+{
+	"_about": "Script 9 (2:40-2:45). Upper body turntable for the outro (cross-fade with the male character).",
+	"config": "Testing",
+	"model": "Pia Head",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "lit" ],
+	"duration": 6,
+	"animationTime": 35,
+	"seed": 31,
+	"turntable": 15,
+	"lightRotation": 180,
+	"camera": [
+		{ "t": 0, "shot": "face", "distance": 3.0, "offset": [ 0, -0.13, 0 ], "azimuth": 20, "elevation": 4 },
+		{ "t": 6, "shot": "face", "distance": 2.7, "offset": [ 0, -0.13, 0 ], "azimuth": 20, "elevation": 4 }
+	]
+}

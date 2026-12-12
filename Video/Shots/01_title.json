@@ -1,0 +1,18 @@
+{
+	"_about": "Script 1 (0:08-0:20). Hold on the face, then pull back to chest-up; the title card goes over it in the edit.",
+	"config": "Testing",
+	"model": "Pia Head",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "lit" ],
+	"duration": 14,
+	"animationTime": 0,
+	"seed": 3,
+	"lightRotation": 180,
+	"camera": [
+		{ "t": 0, "shot": "face", "azimuth": 15, "elevation": 2, "distance": 0.85 },
+		{ "t": 2.33, "shot": "face", "azimuth": 15, "elevation": 2, "distance": 0.85 },
+		{ "t": 10.5, "shot": "face", "distance": 3.0, "offset": [ 0, -0.13, 0 ], "azimuth": 22, "elevation": 4 },
+		{ "t": 14, "shot": "face", "distance": 3.0, "offset": [ 0, -0.13, 0 ], "azimuth": 24, "elevation": 4 }
+	]
+}

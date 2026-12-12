@@ -2,10 +2,11 @@ import { LIGHT_PRESETS } from '../viewer/Studio.js';
 import { QUALITY, TONE_MAPPINGS } from '../viewer/Viewer.js';
 import { EXPRESSIONS } from '../viewer/Character.js';
 import { skinParams, SKIN_ROUGHNESS_REF } from '../viewer/materials/SkinMaterial.js';
-import { hairParams, browParams, beardParams, mustacheParams } from '../viewer/hair/HairStrands.js';
+import { hairParams, browParams, lashStrandParams, beardParams, mustacheParams } from '../viewer/hair/HairStrands.js';
 import { eyeParams } from '../viewer/materials/EyeMaterial.js';
 import { clothParams } from '../viewer/materials/ClothMaterial.js';
 import { teethParams } from '../viewer/materials/TeethMaterial.js';
+import { lashParams } from '../viewer/materials/LashMaterial.js';
 import { HEAD_MAPS } from '../viewer/HeadMaps.js';
 
 // images in Models/Textures, offered as head maps (Look > Head maps)
@@ -98,7 +99,7 @@ const section = ( title, ...rows ) => h( 'section', {}, h( 'h3', {}, title ), ..
 
 const fmtTime = ( t ) => t.toFixed( 1 ) + 's';
 
-export function buildPanel( el, viewer, { models, animations, faceAnimations = [], onPickModel, onFile, characterSettings } ) {
+export function buildPanel( el, viewer, { models, animations, faceAnimations = [], onPickModel, onFile, characterSettings, testing = false } ) {
 
 	const post = viewer.post;
 	const ch = viewer.character;
@@ -109,6 +110,7 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 
 	const postRows = {};
 	let tab = 'look';
+	let exportStatus = null; // { url, text } of the last export
 
 	// ---- Animation tab -------------------------------------------------------------
 	const animFileInput = h( 'input', { type: 'file', accept: '.fbx,.glb,.gltf', multiple: true, hidden: true, onchange: () => {
@@ -330,6 +332,7 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 
 	const lightsSection = () => {
 
+		if ( ! testing ) return null; // a testing-mode tool (mode.js)
 		const lights = studio.lights;
 		const light = lights.includes( gizmo.selected ) ? gizmo.selected : lights[ 0 ];
 		const addButton = h( 'button', { title: 'Add a light (a spot aimed at the character)', onclick: () => {
@@ -364,6 +367,8 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				if ( v && ! gizmo.selected ) gizmo.select( light );
 
 			} } ),
+			// every light is placed around and aimed at this point
+			select( 'Aim at', { options: { head: 'Head bone', body: 'Body centre' }, value: studio.aimMode, onChange: ( v ) => studio.setAimMode( v ) } ),
 			list,
 			select( 'Type', { options: LIGHT_TYPES, value: u.type, onChange: ( t ) => gizmo.select( studio.setLightType( light, t ) ) } ),
 			toggle( 'On', { value: u.enabled, onChange: set( 'enabled' ) } ),
@@ -404,6 +409,7 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 
 	const headMapsSection = () => {
 
+		if ( ! testing ) return null; // a testing-mode tool (mode.js)
 		const hm = ch.headMaps;
 		if ( ! hm.available ) return null;
 
@@ -529,6 +535,7 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 
 	const hairSection = () => groomSection( 'Hair', hair, hairParams, { scalp: true } );
 	const browSection = () => groomSection( 'Eyebrows', hair.brows, browParams );
+	const lashSection = () => groomSection( 'Eyelash strands', hair.lashes, lashStrandParams );
 	const beardSection = () => groomSection( 'Beard', hair.beard, beardParams );
 	const mustacheSection = () => groomSection( 'Moustache', hair.mustache, mustacheParams );
 
@@ -577,6 +584,7 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 			cardSection( 'Facial hair cards', cards.sets.facial ),
 			hairSection(),
 			browSection(),
+			lashSection(),
 			beardSection(),
 			mustacheSection()
 		];
@@ -632,10 +640,11 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 	};
 
 	// ---- Look tab ------------------------------------------------------------------
-	let irisTintRow;
+	let irisTintRow, lashTintRow;
 	const renderLook = () => {
 
 		irisTintRow = slider( 'Iris tint', { min: 0, max: 1, value: eyeParams.irisTint.value, onInput: ( v ) => eyeParams.irisTint.value = v } );
+		lashTintRow = slider( 'Tint', { min: 0, max: 1, value: lashParams.tint.value, onInput: ( v ) => lashParams.tint.value = v } );
 
 		return [
 
@@ -643,7 +652,27 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				models.length ? select( 'Character', { options: modelOptions, value: viewer.currentUrl, onChange: onPickModel } ) : null,
 				h( 'button', { class: 'file-btn', onclick: () => fileInput.click() }, 'Open .glb…' ),
 				fileInput,
-				h( 'p', { class: 'hint' }, 'Or drag & drop a file anywhere.' )
+				h( 'p', { class: 'hint' }, 'Or drag & drop a file anywhere.' ),
+				characterSettings?.exportCharacter ? h( 'button', { class: 'file-btn', onclick: async ( e ) => {
+
+					e.currentTarget.disabled = true;
+					exportStatus = { url: viewer.currentUrl, text: ch._headMaps?.root === ch.root && Object.keys( ch._headMaps.files ).length ? 'Exporting… (compressing the face maps can take a minute)' : 'Exporting…' };
+					render();
+					try {
+
+						exportStatus = { url: viewer.currentUrl, text: `Saved ${await characterSettings.exportCharacter()}.` };
+
+					} catch ( err ) {
+
+						console.error( err );
+						exportStatus = { url: viewer.currentUrl, text: `Could not export: ${err.message}` };
+
+					}
+
+					render();
+
+				} }, 'Export character file' ) : null,
+				h( 'p', { class: 'hint' }, ( exportStatus && exportStatus.url === viewer.currentUrl ? exportStatus.text : null ) ?? ( ch.pack ? 'Loaded from a character file: its grooms, eye maps and look come with it.' : 'One .glb with this character\'s grooms, eye / teeth maps and current look (skin, eyes, teeth, hair), for sending: open it in the viewer like any .glb.' ) )
 			),
 
 			settingsSection(),
@@ -685,6 +714,8 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 					onInput: ( v ) => skinParams.roughnessMul.value = v / SKIN_ROUGHNESS_REF } ),
 				slider( 'Scatter', { min: 0, max: 1.5, value: skinParams.wrap.value.x / 0.42, onInput: ( v ) => skinParams.wrap.value.set( 0.42 * v, 0.16 * v, 0.08 * v ) } ),
 				slider( 'Normal', { min: 0, max: 3, value: ch.skinNormalStrength ?? 1, onInput: ( v ) => ch.setSkinNormalStrength( v ) } ),
+				// sharper sampling of the skin normal map, in mip levels: pores stay visible at portrait distance
+				slider( 'Pore detail', { min: 0, max: 2, value: skinParams.poreDetail.value, onInput: ( v ) => skinParams.poreDetail.value = v } ),
 				slider( 'Softness', { min: 0, max: 1, value: skinParams.normalBlur.value.x, onInput: ( v ) => skinParams.normalBlur.value.set( v, v * 0.53, v * 0.3 ) } ),
 				slider( 'Back scatter', { min: 0, max: 1.5, value: skinParams.backScatter.value, onInput: ( v ) => skinParams.backScatter.value = v } ),
 				slider( 'Specular', { min: 0, max: 2, value: skinParams.specular.value, onInput: ( v ) => skinParams.specular.value = v } ),
@@ -717,13 +748,19 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				slider( 'Iris bright', { min: 0.3, max: 2.5, value: eyeParams.irisBrightness.value, onInput: ( v ) => eyeParams.irisBrightness.value = v } ),
 				slider( 'Sclera bright', { min: 0.5, max: 1.6, value: eyeParams.scleraBrightness.value, onInput: ( v ) => eyeParams.scleraBrightness.value = v } ),
 				slider( 'Limbal ring', { min: 0, max: 1, value: eyeParams.limbus.value, onInput: ( v ) => eyeParams.limbus.value = v } ),
-				slider( 'Iris caustic', { min: 0, max: 1, value: eyeParams.irisConcavity.value, onInput: ( v ) => eyeParams.irisConcavity.value = v } ),
+				slider( 'Iris caustic', { min: 0, max: 1, value: eyeParams.caustic.value, onInput: ( v ) => eyeParams.caustic.value = v } ),
+				// Unreal's caustics compensation: iris albedo multiplier where the cornea is seen edge-on
+				slider( 'Caustic boost', { min: 1, max: 4, value: eyeParams.causticBoost.value, onInput: ( v ) => eyeParams.causticBoost.value = v } ),
+				slider( 'Sclera scatter', { min: 0, max: 0.5, value: eyeParams.scleraScatter.value, onInput: ( v ) => eyeParams.scleraScatter.value = v } ),
 				slider( 'Cornea gloss', { min: 0, max: 1, value: 1 - eyeParams.corneaRoughness.value / 0.3, onInput: ( v ) => eyeParams.corneaRoughness.value = ( 1 - v ) * 0.3 } ),
-				toggle( 'Refraction', { value: eyeParams.refraction.value > 0.5, onChange: ( v ) => eyeParams.refraction.value = v ? 1 : 0 } )
+				toggle( 'Refraction', { value: eyeParams.refraction.value > 0.5, onChange: ( v ) => eyeParams.refraction.value = v ? 1 : 0 } ),
+				// Unreal's 2k iris / sclera maps (Models/Eyes) instead of the glTF's eye texture, where the character has them
+				toggle( 'Unreal eye maps', { value: eyeParams.bakedMaps.value > 0.5, onChange: ( v ) => eyeParams.bakedMaps.value = v ? 1 : 0 } )
 			),
 
 			section( 'Teeth',
 				slider( 'Brightness', { min: 0.3, max: 2, value: teethParams.brightness.value, onInput: ( v ) => teethParams.brightness.value = v } ),
+				slider( 'Teeth bright', { min: 0.3, max: 2, value: teethParams.teethBrightness.value, onInput: ( v ) => teethParams.teethBrightness.value = v } ),
 				slider( 'Whiteness', { min: 0, max: 1, value: teethParams.whiteness.value, onInput: ( v ) => teethParams.whiteness.value = v } ),
 				slider( 'Gloss', { min: 0, max: 1, value: teethParams.gloss.value, onInput: ( v ) => teethParams.gloss.value = v } ),
 				slider( 'Mouth shadow', { min: 0, max: 1, value: teethParams.mouthShadow.value, onInput: ( v ) => teethParams.mouthShadow.value = v } ),
@@ -731,6 +768,27 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				slider( 'Tongue bright', { min: 0.2, max: 1.5, value: teethParams.tongueBrightness.value, onInput: ( v ) => teethParams.tongueBrightness.value = v } ),
 				slider( 'Tongue wet', { min: 0, max: 1, value: teethParams.tongueWetness.value, onInput: ( v ) => teethParams.tongueWetness.value = v } ),
 				slider( 'Tongue shadow', { min: 0, max: 1, value: teethParams.tongueShadow.value, onInput: ( v ) => teethParams.tongueShadow.value = v } )
+			),
+
+			section( 'Lashes',
+				toggle( 'Visible', { value: lashParams.visible.value > 0.5, onChange: ( v ) => lashParams.visible.value = v ? 1 : 0 } ),
+				colorRow( 'Colour', lashParams.color.value, ( v ) => {
+
+					lashParams.color.value.set( v );
+					if ( lashParams.tint.value === 0 ) {
+
+						lashParams.tint.value = 1; // picking a colour applies it
+						lashTintRow.querySelector( 'input' ).value = 1;
+						lashTintRow.querySelector( 'output' ).textContent = '1.00';
+
+					}
+
+				} ),
+				lashTintRow,
+				slider( 'Brightness', { min: 0.2, max: 3, value: lashParams.brightness.value, onInput: ( v ) => lashParams.brightness.value = v } ),
+				slider( 'Density', { min: 0, max: 2, value: lashParams.density.value, format: ( v ) => v.toFixed( 2 ) + '×', onInput: ( v ) => lashParams.density.value = v } ),
+				slider( 'Roughness', { min: 0.3, max: 1.6, value: lashParams.roughness.value, format: ( v ) => v.toFixed( 2 ) + '×', onInput: ( v ) => lashParams.roughness.value = v } ),
+				slider( 'Shine', { min: 0, max: 1, value: lashParams.shine.value, onInput: ( v ) => lashParams.shine.value = v } )
 			),
 
 			section( 'Cloth',

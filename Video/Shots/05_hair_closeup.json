@@ -1,0 +1,20 @@
+{
+	"_about": "Script 5b (1:35-1:48). Hairline, crown and ends while the light circles: primary / secondary highlight and back-lit transmission.",
+	"config": "Testing",
+	"model": "Pia Head",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "lit", "standard" ],
+	"duration": 12,
+	"animationTime": 29,
+	"seed": 19,
+	"follow": "head",
+	"lightRotation": [
+		{ "t": 0, "deg": 150, "ease": "linear" },
+		{ "t": 12, "deg": 250 }
+	],
+	"camera": [
+		{ "t": 0, "shot": "face", "azimuth": 40, "elevation": 8, "distance": 1.15, "offset": [ 0, 0.04, 0 ], "ease": "in" },
+		{ "t": 12, "shot": "face", "azimuth": 20, "elevation": 6, "distance": 1.05, "offset": [ 0, 0.04, 0 ] }
+	]
+}

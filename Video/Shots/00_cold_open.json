@@ -1,0 +1,17 @@
+{
+	"_about": "Script 0 (0:00-0:08). Starts on the three-quarter head-and-shoulders view picked in the viewer (camera from recorder.key()), then a slow 15 degree orbit towards the front with a slight push in. No UI.",
+	"config": "Testing",
+	"model": "Pia Head",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "lit" ],
+	"duration": 8,
+	"animationTime": 30.5,
+	"seed": 7,
+	"follow": "head",
+	"lightRotation": 180,
+	"camera": [
+		{ "t": 0, "position": [ -0.8557, 1.4336, 1.1267 ], "target": [ 0.0082, 1.4676, -0.0453 ], "ease": "in" },
+		{ "t": 8, "position": [ -0.4698, 1.437, 1.1748 ], "target": [ 0.0082, 1.4676, -0.0453 ] }
+	]
+}

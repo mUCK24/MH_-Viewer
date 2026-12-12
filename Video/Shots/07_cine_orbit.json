@@ -1,0 +1,16 @@
+{
+	"_about": "Script 7 (2:33-2:42). CineMale02, groom only: upper body orbit, scalp hair, beard and moustache from the side round to the front.",
+	"config": "Testing",
+	"model": "CineMale02 Groom",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "lit" ],
+	"duration": 9,
+	"animationTime": 30,
+	"seed": 29,
+	"lightRotation": 180,
+	"camera": [
+		{ "t": 0, "shot": "face", "azimuth": 50, "elevation": 2, "distance": 2.2, "offset": [ 0, -0.06, 0 ], "ease": "in" },
+		{ "t": 9, "shot": "face", "azimuth": 5, "elevation": 2, "distance": 2.0, "offset": [ 0, -0.06, 0 ] }
+	]
+}

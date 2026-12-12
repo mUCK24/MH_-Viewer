@@ -1,0 +1,16 @@
+{
+	"_about": "Script 8 (2:32-2:40). Full body on a turntable; frame-time numbers go over it in the edit.",
+	"config": "Testing",
+	"model": "Pia Head",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "lit" ],
+	"duration": 10,
+	"animationTime": 20,
+	"seed": 29,
+	"turntable": 20,
+	"lightRotation": 180,
+	"camera": [
+		{ "t": 0, "shot": "body", "azimuth": 20, "elevation": 6, "distance": 0.85 }
+	]
+}

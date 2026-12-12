@@ -1,0 +1,27 @@
+{
+	"_about": "Script 5b (live tuning). Three-quarter view, head on the left third, the hair sliders on the right: lighter (melanin), copper (redness), glossier (shine), then all back to the config's look.",
+	"config": "Testing",
+	"model": "Pia Head",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "lit" ],
+	"duration": 8.5,
+	"animationTime": 31,
+	"seed": 23,
+	"follow": "head",
+	"lightRotation": 180,
+	"camera": [
+		{ "t": 0, "shot": "face", "azimuth": 38, "elevation": 7, "distance": 1.2, "offset": [ 0.071, 0.04, -0.055 ] },
+		{ "t": 8.5, "shot": "face", "azimuth": 30, "elevation": 6, "distance": 1.12, "offset": [ 0.078, 0.04, -0.045 ] }
+	],
+	"sliders": { "title": "Hair", "from": 0.29, "to": 8.25 },
+	"params": [
+		{ "key": "hair.melanin", "label": "Melanin", "min": 0, "max": 1,
+			"keys": [ { "t": 0.7, "value": 0.84 }, { "t": 1.99, "value": 0.45 }, { "t": 5.63, "value": 0.45 }, { "t": 7.03, "value": 0.84 } ] },
+		{ "key": "hair.redness", "label": "Redness", "min": 0, "max": 1,
+			"keys": [ { "t": 2.34, "value": 0.24 }, { "t": 3.63, "value": 0.85 }, { "t": 5.63, "value": 0.85 }, { "t": 7.03, "value": 0.24 } ] },
+		{ "key": "hair.shine", "label": "Shine", "min": 0, "max": 1,
+			"keys": [ { "t": 3.99, "value": 0.16 }, { "t": 5.16, "value": 0.7 }, { "t": 5.63, "value": 0.7 }, { "t": 7.03, "value": 0.16 } ] },
+		{ "key": "hair.tipBlend", "label": "Tip blend", "min": 0, "max": 1 }
+	]
+}

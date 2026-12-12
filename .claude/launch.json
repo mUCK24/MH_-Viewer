@@ -1,7 +1,67 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "viewer", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "--port", "5173", "--strictPort"], "port": 5173 },
-    { "name": "viewer-5174", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "--port", "5174", "--strictPort"], "port": 5174 }
+    {
+      "name": "viewer",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "viewer-5174",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
+      "port": 5174
+    },
+    {
+      "name": "showcase",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5176",
+        "--strictPort"
+      ],
+      "port": 5176,
+      "url": "http://localhost:5176"
+    },
+    {
+      "name": "viewer-build",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5177",
+        "--strictPort"
+      ],
+      "env": {
+        "CHARACTER_LIBRARY": "Y:/MH_Build/preview"
+      },
+      "port": 5177
+    },
+    {
+      "name": "groom-sim",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "O:/Projects/3DViewr-groom-sim",
+        "--config",
+        "O:/Projects/3DViewr-groom-sim/vite.config.js",
+        "--port",
+        "5178",
+        "--strictPort"
+      ],
+      "port": 5178
+    }
   ]
 }

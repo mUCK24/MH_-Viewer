@@ -4,6 +4,14 @@ import { EyeMaterial, prepareEyeGeometry } from './EyeMaterial.js';
 import { buildHairCardMaterial, addClipLayers } from '../hair/HairCards.js';
 import { ClothMaterial } from './ClothMaterial.js';
 import { TeethMaterial, bindMouthCavity } from './TeethMaterial.js';
+import { LashMaterial } from './LashMaterial.js';
+
+/**
+ * Each mesh's material as GLTFLoader made it (three.js's standard MeshStandard / MeshPhysical),
+ * before upgradeCharacter replaced it: the 'standard' render mode shows these for comparison.
+ * Meshes added later (card clip copies) have none.
+ */
+export const gltfMaterials = new WeakMap();
 
 /** Mean of one channel of a texture (0-1), read from a 64x64 downsample. */
 function textureChannelMean( tex, channel ) {
@@ -27,13 +35,35 @@ function textureChannelMean( tex, channel ) {
 }
 
 /**
- * Average roughness (glTF G channel, 0-1) over the texels that hold skin: the albedo map tells which
+ * Texel offsets (RGBA, 128² readback) of an albedo map that hold skin: not the near-black unused UV
+ * space around the islands, and not painted hair (some head maps, e.g. CineMale02's, have the
+ * hairline and brows painted in: luminance under 0.2 of the median). Same rule in
+ * scripts/ktx2-textures.mjs, which stores the means of KTX2 maps.
+ */
+function skinTexels( a ) {
+
+	const lin = ( v ) => ( v /= 255 ) <= 0.04045 ? v / 12.92 : Math.pow( ( v + 0.055 ) / 1.055, 2.4 );
+	const luma = ( i ) => 0.2126 * lin( a[ i ] ) + 0.7152 * lin( a[ i + 1 ] ) + 0.0722 * lin( a[ i + 2 ] );
+	const texels = [];
+	for ( let i = 0; i < a.length; i += 4 ) if ( ! ( a[ i + 3 ] < 128 || a[ i ] + a[ i + 1 ] + a[ i + 2 ] < 60 ) ) texels.push( i );
+	if ( texels.length === 0 ) return texels;
+	const median = texels.map( luma ).sort( ( x, y ) => x - y )[ texels.length >> 1 ];
+	return texels.filter( ( i ) => luma( i ) > 0.2 * median );
+
+}
+
+/**
+ * Average roughness (glTF G channel, 0-1; or another channel) over the texels that hold skin: the albedo map tells which
  * (the unused UV space around the islands is near black there, and any value in the roughness map).
  * Falls back to the plain channel mean without an albedo map; null if the images can't be read.
+ * A KTX2 map carries its means (`userData.skinMeans`, from its glTF image extras).
  */
-export function skinRoughnessMean( roughTex, albedoTex ) {
+export function skinRoughnessMean( roughTex, albedoTex, channel = 1 ) {
 
-	if ( ! albedoTex ) return textureChannelMean( roughTex, 1 );
+	// KTX2 textures (scripts/ktx2-textures.mjs) can't be read back: the script stored the means
+	const stored = roughTex.userData?.skinMeans?.[ channel ];
+	if ( stored !== undefined ) return stored;
+	if ( ! albedoTex ) return textureChannelMean( roughTex, channel );
 	try {
 
 		const S = 128;
@@ -46,17 +76,10 @@ export function skinRoughnessMean( roughTex, albedoTex ) {
 
 		};
 
-		const r = read( roughTex ), a = read( albedoTex );
-		let sum = 0, n = 0;
-		for ( let i = 0; i < a.length; i += 4 ) {
-
-			if ( a[ i + 3 ] < 128 || a[ i ] + a[ i + 1 ] + a[ i + 2 ] < 60 ) continue; // empty UV space
-			sum += r[ i + 1 ];
-			n ++;
-
-		}
-
-		return n > 100 ? sum / n / 255 : textureChannelMean( roughTex, 1 );
+		const r = read( roughTex ), texels = skinTexels( read( albedoTex ) );
+		let sum = 0;
+		for ( const i of texels ) sum += r[ i + channel ];
+		return texels.length > 100 ? sum / texels.length / 255 : textureChannelMean( roughTex, channel );
 
 	} catch {
 
@@ -68,11 +91,12 @@ export function skinRoughnessMean( roughTex, albedoTex ) {
 
 /**
  * Typical skin colour of an albedo texture (linear RGB): the geometric mean of the texels that hold
- * skin, i.e. skipping the black unused UV space around the islands. Null if the image can't be read
+ * skin (skinTexels: no unused UV space, no painted hair). Null if the image can't be read
  * (e.g. GPU-compressed textures).
  */
 export function skinAlbedoMean( tex ) {
 
+	if ( tex.userData?.skinAlbedoMean ) return tex.userData.skinAlbedoMean; // KTX2, see skinRoughnessMean
 	try {
 
 		const S = 128;
@@ -81,17 +105,10 @@ export function skinAlbedoMean( tex ) {
 		g.drawImage( tex.image, 0, 0, S, S );
 		const d = g.getImageData( 0, 0, S, S ).data;
 		const lin = ( v ) => ( v /= 255 ) <= 0.04045 ? v / 12.92 : Math.pow( ( v + 0.055 ) / 1.055, 2.4 );
+		const texels = skinTexels( d );
 		const sum = [ 0, 0, 0 ];
-		let n = 0;
-		for ( let i = 0; i < d.length; i += 4 ) {
-
-			if ( d[ i + 3 ] < 128 || d[ i ] + d[ i + 1 ] + d[ i + 2 ] < 60 ) continue; // empty UV space
-			for ( let k = 0; k < 3; k ++ ) sum[ k ] += Math.log( Math.max( lin( d[ i + k ] ), 1e-4 ) );
-			n ++;
-
-		}
-
-		return n > 100 ? sum.map( ( v ) => Math.exp( v / n ) ) : null;
+		for ( const i of texels ) for ( let k = 0; k < 3; k ++ ) sum[ k ] += Math.log( Math.max( lin( d[ i + k ] ), 1e-4 ) );
+		return texels.length > 100 ? sum.map( ( v ) => Math.exp( v / texels.length ) ) : null;
 
 	} catch {
 
@@ -196,6 +213,8 @@ function buildMaterial( role, src, geometry = null ) {
 			skinInfo.textureRoughness = ( src.roughnessMap ? skinRoughnessMean( src.roughnessMap, src.map ) : null ) ?? 1;
 			skinInfo.textureRoughness *= src.roughness ?? 1;
 			m.setTextureRoughness( skinInfo.textureRoughness );
+			// a MetaHuman SRM(F) map as roughness texture (scripts/strip-glb.mjs --srm): R = specular
+			if ( src.userData?.packedSpecular === 'r' && src.roughnessMap ) m.setPackedSpecular( skinRoughnessMean( src.roughnessMap, src.map, 0 ) );
 			m.ior = 1.4; // F0 ≈ 0.028, Unreal skin specular 0.35
 			m.specularIntensity = 1;
 			// pivot for the skin contrast control: the texture's typical skin colour
@@ -243,7 +262,10 @@ function buildMaterial( role, src, geometry = null ) {
 			const card = buildHairCardMaterial( src );
 			if ( card ) return card;
 
-			// lashes, peach fuzz
+			// lashes: their own material with the Look tab's Lashes controls (glTF alpha factors > 1 are a coverage boost)
+			if ( /lash/i.test( `${src.name} ${src.map?.name ?? ''}` ) ) return new LashMaterial( { ...p, opacity: src.opacity } );
+
+			// peach fuzz
 			const m = new THREE.MeshPhysicalNodeMaterial( p );
 			m.metalness = 0;
 			m.roughness = Math.max( p.roughness, 0.45 );
@@ -362,6 +384,7 @@ export function upgradeCharacter( root, { maxAnisotropy = 8 } = {} ) {
 		};
 
 		const src = Array.isArray( obj.material ) ? obj.material[ 0 ] : obj.material;
+		gltfMaterials.set( obj, src );
 		const { role, mat } = convert( src );
 
 		if ( role === 'hidden' ) {

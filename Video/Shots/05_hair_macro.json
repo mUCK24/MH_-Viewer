@@ -1,0 +1,17 @@
+{
+	"_about": "Script 5c (1:48-1:55). Macro on the hair ends at the jaw: individual strands.",
+	"config": "Testing",
+	"model": "Pia Head",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "lit" ],
+	"duration": 9,
+	"animationTime": 33,
+	"seed": 23,
+	"follow": "head",
+	"lightRotation": 210,
+	"camera": [
+		{ "t": 0, "shot": "face", "azimuth": 70, "elevation": 2, "distance": 0.42, "offset": [ 0.07, -0.06, -0.03 ], "ease": "in" },
+		{ "t": 9, "shot": "face", "azimuth": 60, "elevation": 3, "distance": 0.38, "offset": [ 0.07, -0.06, -0.03 ] }
+	]
+}

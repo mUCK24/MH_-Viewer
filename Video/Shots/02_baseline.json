@@ -1,0 +1,16 @@
+{
+	"_about": "Script 2 (0:20-0:32). Chest-up, three.js standard vs custom shaders. Edit: hold the standard take 3 s, then wipe to lit (Video/README.md).",
+	"config": "Testing",
+	"model": "Pia Head",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "standard", "lit" ],
+	"duration": 15,
+	"animationTime": 10,
+	"seed": 5,
+	"lightRotation": 180,
+	"camera": [
+		{ "t": 0, "shot": "face", "distance": 3.0, "offset": [ 0, -0.13, 0 ], "azimuth": 14, "elevation": 4, "ease": "in" },
+		{ "t": 15, "shot": "face", "distance": 3.0, "offset": [ 0, -0.13, 0 ], "azimuth": 30, "elevation": 4 }
+	]
+}

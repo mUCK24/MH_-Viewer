@@ -11,6 +11,12 @@
  *           then plays no idle / body / face animation and no procedural face or body motion.
  * --image   ImageName=file.png|jpg (repeatable): replaces that embedded image (by its glTF image
  *           name, e.g. T_Head_C) with the file, keeping every texture that uses it.
+ * --drop-material  comma-separated material names (exact, case-insensitive): the primitives
+ *           using them are removed from the kept meshes (e.g. Lashes.001, a character's lash
+ *           cards, when it wears a strand lash groom).
+ * --srm     ImageName=file.png|jpg: like --image for a roughness image, with a packed MetaHuman
+ *           SRM map (R = specular, G = roughness, B = metalness); the materials using it as
+ *           metallicRoughnessTexture get extras.packedSpecular = "r" (read by the viewer's skin).
  *
  * Animations in the file are always dropped. Meshes, materials, textures, images, samplers,
  * accessors and buffer views nothing uses any more are removed.
@@ -28,14 +34,15 @@ if ( ! input || ! output || ! rest.includes( '--keep' ) || ! keepArg ) {
 
 const keep = new Set( keepArg.split( ',' ).map( ( s ) => s.trim().toLowerCase() ) );
 const makeStatic = rest.includes( '--static' );
-const imageSwaps = rest.flatMap( ( a, i ) => a === '--image' ? [ rest[ i + 1 ] ] : [] ).map( ( s ) => {
+const dropMaterials = new Set( rest.flatMap( ( a, i ) => a === '--drop-material' ? rest[ i + 1 ].split( ',' ) : [] ).map( ( s ) => s.trim().toLowerCase() ) );
+const imageSwaps = rest.flatMap( ( a, i ) => a === '--image' || a === '--srm' ? [ { arg: rest[ i + 1 ], srm: a === '--srm' } ] : [] ).map( ( { arg: s, srm } ) => {
 
 	const eq = s?.indexOf( '=' ) ?? - 1;
 	if ( eq < 1 ) throw new Error( `--image needs ImageName=file, got ${s}` );
 	const file = s.slice( eq + 1 );
 	const mimeType = /\.png$/i.test( file ) ? 'image/png' : /\.jpe?g$/i.test( file ) ? 'image/jpeg' : null;
 	if ( ! mimeType ) throw new Error( `--image ${file}: only .png and .jpg are valid glTF images` );
-	return { name: s.slice( 0, eq ), file, mimeType };
+	return { name: s.slice( 0, eq ), file, mimeType, srm };
 
 } );
 
@@ -75,6 +82,31 @@ for ( const node of json.nodes ) {
 const missing = [ ...keep ].filter( ( k ) => ! kept.some( ( n ) => n.toLowerCase() === k ) );
 if ( missing.length ) throw new Error( `no mesh node named: ${missing.join( ', ' )}` );
 delete json.animations;
+
+// ---- drop primitives by material name
+if ( dropMaterials.size ) {
+
+	const dropped = new Set();
+	for ( const node of json.nodes ) {
+
+		if ( node.mesh === undefined ) continue;
+		const mesh = json.meshes[ node.mesh ];
+		mesh.primitives = mesh.primitives.filter( ( p ) => {
+
+			const name = String( json.materials?.[ p.material ]?.name ?? '' );
+			if ( ! dropMaterials.has( name.toLowerCase() ) ) return true;
+			dropped.add( name );
+			return false;
+
+		} );
+
+	}
+
+	const none = [ ...dropMaterials ].filter( ( m ) => ! [ ...dropped ].some( ( d ) => d.toLowerCase() === m ) );
+	if ( none.length ) throw new Error( `no primitive with material: ${none.join( ', ' )}` );
+	console.log( `dropped the primitives using ${[ ...dropped ].join( ', ' )}` );
+
+}
 
 // ---- mark used objects, then remap indices
 const used = { meshes: new Set(), skins: new Set(), materials: new Set(), textures: new Set(), images: new Set(), samplers: new Set(), accessors: new Set(), bufferViews: new Set() };
@@ -217,6 +249,29 @@ for ( const swap of imageSwaps ) {
 	viewData.set( img.bufferView, fs.readFileSync( swap.file ) );
 	img.mimeType = swap.mimeType;
 	console.log( `image ${swap.name} <- ${swap.file}` );
+	// textures reaching it only through EXT_texture_webp now point at a png / jpg: make that the plain source
+	const imageIndex = json.images.indexOf( img );
+	for ( const t of json.textures ?? [] ) {
+
+		if ( t.extensions?.EXT_texture_webp?.source !== imageIndex ) continue;
+		t.source = imageIndex;
+		delete t.extensions.EXT_texture_webp;
+		if ( Object.keys( t.extensions ).length === 0 ) delete t.extensions;
+
+	}
+
+	if ( swap.srm ) {
+
+		for ( const m of json.materials ?? [] ) {
+
+			const t = m.pbrMetallicRoughness?.metallicRoughnessTexture;
+			if ( t === undefined || json.textures[ t.index ].source !== imageIndex ) continue;
+			m.extras = { ...m.extras, packedSpecular: 'r' };
+			console.log( `material ${m.name}: specular from the red channel` );
+
+		}
+
+	}
 
 }
 

@@ -1,0 +1,16 @@
+{
+	"_about": "Script 5a (1:20-1:35). Upper body orbit: hair cards (standard) vs strands (lit). Edit: standard first, wipe to lit mid-orbit.",
+	"config": "Testing",
+	"model": "Pia Head",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "standard", "lit" ],
+	"duration": 10,
+	"animationTime": 30,
+	"seed": 17,
+	"lightRotation": 180,
+	"camera": [
+		{ "t": 0, "shot": "face", "azimuth": -25, "elevation": 6, "distance": 2.2, "offset": [ 0, -0.06, 0 ], "ease": "in" },
+		{ "t": 10, "shot": "face", "azimuth": 45, "elevation": 6, "distance": 2.2, "offset": [ 0, -0.06, 0 ] }
+	]
+}

@@ -1,0 +1,27 @@
+{
+	"_about": "Script 5b (live tuning). Face on the left third, the skin sliders on the right: SSS off and up again, then brightness, then roughness; each back to the config's value. The panel is drawn into the frames (Recorder sliders).",
+	"config": "Testing",
+	"model": "Pia Head",
+	"quality": "ultra",
+	"animation": "MetaHuman Idle",
+	"takes": [ "lit" ],
+	"duration": 8.5,
+	"animationTime": 29,
+	"seed": 17,
+	"follow": "head",
+	"lightRotation": 150,
+	"camera": [
+		{ "t": 0, "shot": "face", "azimuth": 22, "elevation": 3, "distance": 1.0, "offset": [ 0.064, 0, -0.026 ] },
+		{ "t": 8.5, "shot": "face", "azimuth": 16, "elevation": 2, "distance": 0.92, "offset": [ 0.066, 0, -0.019 ] }
+	],
+	"sliders": { "title": "Skin", "from": 0.29, "to": 8.25 },
+	"params": [
+		{ "key": "skin.sssStrength", "label": "SSS amount", "min": 0, "max": 1,
+			"keys": [ { "t": 0.7, "value": 0.57 }, { "t": 1.88, "value": 0 }, { "t": 2.58, "value": 0 }, { "t": 3.63, "value": 1 }, { "t": 3.99, "value": 1 }, { "t": 4.46, "value": 0.57 } ] },
+		{ "key": "skin.scatter", "label": "Scatter", "min": 0, "max": 1.5 },
+		{ "key": "skin.albedoGain", "label": "Brightness", "min": 0.3, "max": 1.2,
+			"keys": [ { "t": 4.57, "value": 0.5 }, { "t": 5.39, "value": 0.8 }, { "t": 6.1, "value": 0.5 } ] },
+		{ "key": "skin.roughness", "label": "Roughness", "min": 0.05, "max": 1,
+			"keys": [ { "t": 6.33, "value": 0.71 }, { "t": 7.15, "value": 0.32 }, { "t": 7.39, "value": 0.32 }, { "t": 8.09, "value": 0.71 } ] }
+	]
+}
