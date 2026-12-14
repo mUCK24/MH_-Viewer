@@ -119,6 +119,8 @@ scripts/                    offline groom tools (Node + Python), see GROOM_PIPEL
                             those head maps and the blink maps into Y:/MH_Build/Source/<C>_Groom.glb
                             prepare-grooms.mjs exports (via ue_dump_groom.py) and converts every BP's grooms
                             to Y:/MH_Build/Hair/<groom>_<C>.hair (GROOM_PIPELINE.md);
+                            match-body-skin.mjs recolours the body skin in a Source GLB's outfit atlas to
+                            match the swapped head (neck seam, PLAN_ALL_CHARACTERS.md);
                             ktx2-maps.mjs writes the eye / blink / teeth maps' .ktx2 beside their images;
                             prepare-pack.mjs compresses every built character to KTX2, packs it and
                             publishes it to the MH2Web library, and checks every image is KTX2 with

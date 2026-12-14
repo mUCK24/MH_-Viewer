@@ -6,6 +6,9 @@
   (`GPUValidationError: … not a multiple of the block size`) and the draws that use it. MHbackup's
   Myles had a 265² cloth roughness map. `encodeKtx2` now scales each side to the nearest multiple of 4,
   and `prepare-pack.mjs check` fails a GLB with such a texture.
+* **The machine's commit limit (~50 GB) runs out** with the user's apps open. Unreal and `ktx.exe`
+  then fail with "The paging file is too small" or "realloc() failed". Run KTX2 jobs one at a time,
+  or stop extra dev servers, before blaming the data.
 * **Unreal runs out of memory on a long manifest.** Every BP loads its meshes, grooms and 8K maps, and
   garbage collection doesn't free them all. A first run over MHbackup's 44 BPs died after 26 ("The
   paging file is too small"). `ue_character_manifest.py` writes after every character, so run the

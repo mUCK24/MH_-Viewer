@@ -63,18 +63,18 @@
 		"jawOpen": 0,
 		"turntableSpeed": -17,
 		"fov": 18,
-		"skinNormalStrength": 1.56
+		"skinNormalStrength": 1.2
 	},
 	"skin": {
 		"normalBlur": [
 			0.5,
-			0.265,
+			0.26,
 			0.15
 		],
 		"wrap": [
-			0.63,
-			0.24,
-			0.12
+			0,
+			0,
+			0
 		],
 		"scatterTint": [
 			1,
@@ -83,48 +83,48 @@
 		],
 		"lobe0": 0.75,
 		"lobe1": 1.3,
-		"lobeMix": 0.38,
-		"specular": 1.04,
-		"backScatter": 1.44,
+		"lobeMix": 0.37,
+		"specular": 1.16,
+		"backScatter": 0.22,
 		"backScatterColor": [
 			1,
 			0.22,
 			0.12
 		],
 		"enabled": 1,
-		"roughnessMul": 1.1833333333333333,
+		"roughnessMul": 1,
 		"roughnessBias": 0,
-		"albedoGain": 0.5,
-		"saturation": 1.02,
-		"contrast": 1.01,
-		"sssRadius": 0.00164,
+		"albedoGain": 1,
+		"saturation": 0.95,
+		"contrast": 1,
+		"sssRadius": 0.00172,
 		"sssColor": [
 			1,
 			0.42,
 			0.26
 		],
-		"sssStrength": 0.57,
-		"envSpecular": 0.64,
-		"cavity": 1,
-		"poreDetail": 2
+		"sssStrength": 0.48,
+		"envSpecular": 0.7,
+		"cavity": 0.6,
+		"poreDetail": 0.75
 	},
 	"eyes": {
-		"irisDepth": 0.08,
-		"pupilScale": 1.26,
-		"irisBrightness": 0.91,
-		"scleraBrightness": 1.31,
+		"irisDepth": 0.34,
+		"pupilScale": 1,
+		"irisBrightness": 0.78,
+		"scleraBrightness": 1.6,
 		"limbus": 0.35,
 		"caustic": 0,
 		"causticBoost": 2.05,
 		"scleraScatter": 0.04,
-		"corneaRoughness": 0.09000000000000001,
+		"corneaRoughness": 0.03,
 		"irisUVRadius": 0.152,
 		"pupilUVRadius": 0.043,
 		"refraction": 1,
 		"bakedMaps": 1,
 		"pupilColor": "#050403",
-		"irisColor": "#cecdfe",
-		"irisTint": 0.08
+		"irisColor": "#7d501c",
+		"irisTint": 1
 	},
 	"cloth": {
 		"brightness": 1.09,
@@ -140,15 +140,15 @@
 		"glossSpecular": 0.46
 	},
 	"teeth": {
-		"brightness": 0.83,
+		"brightness": 1.37,
 		"teethBrightness": 0.72,
 		"whiteness": 1,
 		"gloss": 0,
-		"mouthShadow": 0,
+		"mouthShadow": 0.85,
 		"scatter": 0.06,
-		"tongueBrightness": 0.58,
+		"tongueBrightness": 0.73,
 		"tongueWetness": 0,
-		"tongueShadow": 0
+		"tongueShadow": 0.14
 	},
 	"lashes": {
 		"visible": 1,
@@ -161,17 +161,17 @@
 	},
 	"hair": {
 		"enabled": true,
-		"melanin": 0.84,
-		"redness": 0.24,
-		"density": 0.96,
+		"melanin": 0.75,
+		"redness": 0,
+		"density": 1,
 		"lod": true,
 		"followMorphs": false,
-		"color": "#522f1e",
-		"tipColor": "#72503c",
-		"tipBlend": 0.57,
-		"variation": 1,
+		"color": "#3b2819",
+		"tipColor": "#553923",
+		"tipBlend": 1,
+		"variation": 0.6,
 		"widthScale": 1,
-		"shine": 0.19
+		"shine": 0
 	},
 	"brows": {
 		"enabled": true,
@@ -184,8 +184,8 @@
 		"tipColor": "#251810",
 		"tipBlend": 0.6,
 		"variation": 0.4,
-		"widthScale": 0.44,
-		"shine": 0.28
+		"widthScale": 1,
+		"shine": 0.3
 	},
 	"lashStrands": {
 		"enabled": true,
@@ -203,31 +203,31 @@
 	},
 	"beard": {
 		"enabled": true,
-		"melanin": 1,
+		"melanin": 0.85,
 		"redness": 0,
 		"density": 1,
 		"lod": true,
 		"followMorphs": true,
-		"color": "#0d0907",
-		"tipColor": "#1d130d",
-		"tipBlend": 0.5,
-		"variation": 0.5,
-		"widthScale": 0.55,
-		"shine": 0
-	},
-	"mustache": {
-		"enabled": true,
-		"melanin": 0.8,
-		"redness": 0,
-		"density": 1,
-		"lod": true,
-		"followMorphs": true,
-		"color": "#2c1d13",
-		"tipColor": "#432d1c",
+		"color": "#271911",
+		"tipColor": "#362417",
 		"tipBlend": 0.5,
 		"variation": 0.5,
 		"widthScale": 1,
-		"shine": 0.02
+		"shine": 0.14
+	},
+	"mustache": {
+		"enabled": true,
+		"melanin": 0.85,
+		"redness": 0,
+		"density": 1,
+		"lod": true,
+		"followMorphs": true,
+		"color": "#271911",
+		"tipColor": "#362417",
+		"tipBlend": 0.5,
+		"variation": 0.5,
+		"widthScale": 1,
+		"shine": 0.03
 	},
 	"cards": {
 		"hair": null,
@@ -267,5 +267,5 @@
 			"clip": null
 		}
 	},
-	"savedAt": "2026-12-10T07:10:51.225Z"
+	"savedAt": "2026-12-13T19:03:55.170Z"
 }

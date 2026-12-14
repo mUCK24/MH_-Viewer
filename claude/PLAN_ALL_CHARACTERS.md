@@ -14,7 +14,8 @@ and `claude/NOTES.md` first: every tool this plan uses is described there.
    static switches. Not the folder's names, not the MH2Web baked images. (CineMale02 lesson: his
    face uses a custom `Face/Baked/Head_M2_C`, and `Head_M2_N` is unused because its static switch
    is off.)
-2. **Body skin and clothing textures = the GLB's own.** Ignore the Unreal body textures
+2. **Body skin and clothing textures = the GLB's own** (one exception, the user's 2026-12-13: body
+   skin recoloured to match the swapped head, `match-body-skin.mjs`, below). Ignore the Unreal body textures
    (`Body/Baked/T_Body_*`): body skin (hands, arms, neck, legs) keeps whatever the library GLB has,
    compressed like everything else. **Clothing textures** likewise: Clothing meshes keep the textures already in the
    library GLB (whatever their names: `M_Top`, `Cloth1`, `*_complete`, …). Don't export or swap
@@ -610,6 +611,59 @@ All 41 were loaded in turn.
 * No scalp hair on 11. The BP has none: African_F01/F02, Busdriver_F/M, Firefighter_F/F_2/M_2,
   Nurse_F, Paramedic_F, Player_F_2, Security_M.
 * Screenshots checked: Myles, Ettore, Police_F, Pilot_F_1.
+
+## Body skin to match the head (2026-12-13)
+
+The user asked for African_F01, African_F02 and Viking, then the other 5 with bare neck skin:
+Fitness, Indian_F_2, Player_F, Player_F_2 and Player_F_3. Their body didn't match their new head.
+
+**Cause.** The library paints the visible body skin into an outfit atlas (`Cloth1` / `Cloth2` /
+`Top`), to match the library's own head texture. Phase 2 swapped the head for the BP's `T_Head_BC`,
+which was 2–6x brighter, and redder or more golden. A MetaHuman head mesh runs down the neck to the
+collarbones, so the join crosses the shoulders.
+
+**Fix.** `scripts/match-body-skin.mjs` runs on `Y:/MH_Build/Source/<C>_Groom.glb`, after
+`prepare-maps.mjs strip` and before `prepare-pack.mjs ktx2`. The originals are kept in
+`Y:/MH_Build/Source/before-body-skin/`.
+
+* **Finding the body.** The body is the welded component of an outfit primitive that shares the
+  head's neck seam: 98 vertices on a MetaHuman.
+* **Matching.** Colours are measured on skin-coloured texels only, and only the dominant colour among
+  them, so fabric painted onto the body doesn't count.
+  * **Colour balance:** from the body's skin as a whole. Taken at the neck, it turned Indian_F_2's
+    arms yellow, because her neck is redder than the rest.
+  * **Brightness:** from the neck, so the body's neck comes out as bright as the head's. Sized on the
+    whole body, Viking's torso came out paler than his face.
+  * **Seam pass:** a local pass then fits the neck. It smooths the head/body ratio along the seam over
+    4 cm (median, outliers dropped) and fades it into the body over 12 cm.
+* **Which texels change.** Only skin-coloured texels of the body, with their island padding (1/64
+  of the atlas width), so the UV seams don't show. Fabric painted onto the body and the garments in
+  the same atlas keep their colours.
+* **No re-runs.** The fixed texture is marked (`extras.bodySkinGain`) and skipped by later runs. To
+  redo a character, copy its original back from `before-body-skin/` (or strip it again) first.
+* `--report` measures without changing anything.
+
+| Character | Gain (R G B) | Seam pass |
+| --- | --- | --- |
+| African_F01 | +147 % +72 % −15 % | up to 53 % |
+| African_F02 | +138 % +47 % −48 % | up to 81 % |
+| Viking | +188 % +185 % +169 % | up to 35 % |
+| Fitness | +213 % +229 % +219 % | up to 94 % |
+| Indian_F_2 | +207 % +165 % +76 % | up to 82 % |
+| Player_F | +463 % +438 % +408 % | up to 40 % |
+| Player_F_2 | +236 % +136 % +24 % | up to 59 % |
+| Player_F_3 | +277 % +191 % +75 % | up to 35 % |
+
+All 8 were checked in the viewer: no seam at the neck or shoulders. African_F02, Fitness and Viking
+were also checked from behind.
+
+Gladiator_F, Indian_F_1 and PNN_CH1 have a body at the neck, but their outfit is painted over it, so
+there is nothing to fix. The other 103 have no body at the neck.
+
+**Cloth (same day).** `Settings/Default.json`'s `cloth` section had brightness 0.3, saturation 0.16
+and roughness 0.52, from the Pia Head session (`c2f5ee3`). That made every outfit black and glossy.
+It now has Testing.json's tuning: brightness 1.09, saturation 1, roughness 0.77. All 114 published
+GLBs were repacked, since a pack carries the look.
 
 ## Fix: head roughness / specular maps (2026-12-14)
 

@@ -123,16 +123,16 @@
 		"irisTint": 1
 	},
 	"cloth": {
-		"brightness": 0.3,
-		"saturation": 0.16,
-		"roughness": 0.52,
-		"normalStrength": 1.86,
-		"fabricThreshold": 0.5,
-		"sheen": 0,
+		"brightness": 1.09,
+		"saturation": 1,
+		"roughness": 0.77,
+		"normalStrength": 1.59,
+		"fabricThreshold": 0.47,
+		"sheen": 0.02,
 		"sheenRoughness": 0.5,
-		"sheenTint": 0.07,
+		"sheenTint": 0.12,
 		"softness": 0,
-		"fabricSpecular": 0.24,
+		"fabricSpecular": 0.22,
 		"glossSpecular": 0.46
 	},
 	"teeth": {
