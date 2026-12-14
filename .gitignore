@@ -10,3 +10,5 @@ Export/
 Video/Captures/
 # the shareable showcase build (npm run build:showcase): characters from Export/, large
 dist-showcase/
+# project archive over GitHub's 100 MB file limit
+/MH_-Viewer.zip
