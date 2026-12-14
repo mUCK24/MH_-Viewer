@@ -610,3 +610,25 @@ All 41 were loaded in turn.
 * No scalp hair on 11. The BP has none: African_F01/F02, Busdriver_F/M, Firefighter_F/F_2/M_2,
   Nurse_F, Paramedic_F, Player_F_2, Security_M.
 * Screenshots checked: Myles, Ettore, Police_F, Pilot_F_1.
+
+## Fix: head roughness / specular maps (2026-12-14)
+
+**Bug.** `prepare-maps.mjs convert` resized the 8K `T_Head_SRMF` with sharp, which resamples
+premultiplied by alpha. The SRMF's alpha is the fuzz mask, 0 on the lips and around the lids, so R
+(specular) and G (roughness) came out 0 there, blocky where the mask was low: mirror-glossy lower lips
+and wet patches under the eyes at any Roughness setting. 99 of the 112 maps were hit (lower-lip G ≈ 0.08,
+Unreal's is ≈ 0.6); the 13 with a 2048² SRMF (no resize) were not. The test maps in `Models/Textures`
+(ffmpeg) were fine. Convert now drops alpha before resizing (NOTES.md).
+
+**Republish, without the full KTX2 rebuild.** `scripts/swap-head-roughness.mjs` puts each new SRM map
+into `Source/<C>_Groom.glb` (JPEG) and `KTX2/<C>_Groom.glb` (KTX2 2048², UASTC λ1, skinMeans recomputed);
+nothing else in the files changes (checked on Male_Nurse: same JSON but the image and its averages).
+
+| Step | Time | Output |
+| --- | --- | --- |
+| `prepare-maps.mjs convert` | 701 s | 114 of 114; lower-lip G now 0.50–0.6x in all 112 SRM maps |
+| `swap-head-roughness.mjs --jobs 4` | 633 s (median 22 s a character) | 112 swapped, 0 failed (NNP_CH2 / PNN_CH1: no SRMF) |
+| `prepare-pack.mjs pack` | 22 s | 114 published |
+| `prepare-pack.mjs check` | 2 s | 114 of 114 pass, 5489 MB |
+
+Skin G average +0.018 (median), R +0.018. Kioko 47.3 MB, Realestate 60.4 MB, Formal_OW_F3 44.0 MB published.

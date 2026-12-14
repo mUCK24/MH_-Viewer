@@ -130,6 +130,10 @@ packed file doesn't grow it; gltf-transform drops the extension, so pack after a
   red / mean (×Cavity) replaces the albedo-derived cavity as specular occlusion, so the Specular
   level stays as tuned and each pore gets its own highlight strength. G stays the roughness, B
   (metalness) is ignored at metalness 0.
+* **Skin roughness** = G × (REF / map average) × `roughnessMul` + `roughnessBias`, then floored at
+  `roughnessMin` (panel Min roughness, 0.25). The SRMF maps hold G ≈ 0 on the lid margins, eye
+  corners and between the lips (~0.2% of texels); a multiplier can't lift those, so without the
+  floor they stayed mirror-glossy at any Roughness setting.
 * **Pore detail**: the per-channel normal softening (`normalBlur`, panel Softness) is the cheap
   stand-in for scattering, so it is scaled by (1 − SSS amount) while SkinScatter runs
   (`skinScreenScatter`, set by PostFX); both at once blurred the pores away. The skin normal map

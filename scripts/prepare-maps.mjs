@@ -166,7 +166,17 @@ async function convertOne( c, report ) {
 		const meta = await sharp( src ).metadata();
 		const out = path.join( MAPS, `${c}_T_Head_${HEAD[ role ]}.${role === 'normal' ? 'png' : 'jpg'}` );
 		r[ role ] = `${meta.width}x${meta.height}`;
-		let img = capped( sharp( src ), meta );
+		// alpha goes before the resize: sharp resamples premultiplied, so where the SRMF's alpha (the fuzz
+		// mask) is 0 (lips, eyelids) R and G came out 0, and blocky where it was small
+		let img = sharp( src );
+		if ( meta.hasAlpha ) {
+
+			const { data, info } = await img.removeAlpha().raw().toBuffer( { resolveWithObject: true } );
+			img = sharp( data, { raw: { width: info.width, height: info.height, channels: info.channels } } );
+
+		}
+
+		img = capped( img, meta );
 		if ( role === 'baseColor' ) {
 
 			await img.removeAlpha().toColourspace( 'srgb' ).jpeg( { quality: 95, chromaSubsampling: '4:4:4' } ).toFile( out );

@@ -49,6 +49,10 @@ export const skinParams = {
 	// Baked "complete" head maps carry AO, so a gain > 1 compensates for double darkening.
 	roughnessMul: uniform( 1.0 ),
 	roughnessBias: uniform( 0.0 ),
+	// floor under the final roughness: MetaHuman SRMF maps hold G ≈ 0 on the lid margins (waterline,
+	// eye corners) and the line between the lips, which roughnessMul can't lift and which rendered as
+	// mirror-like highlights there at any Roughness setting
+	roughnessMin: uniform( 0.25 ),
 	albedoGain: uniform( 1.0 ),
 	saturation: uniform( 1.0 ),
 	// albedo contrast around the skin texture's own average colour (1 = as painted): stronger or
@@ -206,7 +210,7 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
 		const p = skinParams;
 		// SKIN_ROUGHNESS_REF / this texture's average, set by setTextureRoughness() at load
 		this.roughnessNorm = uniform( 1 );
-		this.roughnessNode = materialRoughness.mul( this.roughnessNorm ).mul( p.roughnessMul ).add( p.roughnessBias ).clamp( 0.05, 1 );
+		this.roughnessNode = materialRoughness.mul( this.roughnessNorm ).mul( p.roughnessMul ).add( p.roughnessBias ).max( p.roughnessMin ).clamp( 0.05, 1 );
 		// average albedo of this material's texture (linear), set by setAlbedoMean() at load
 		this.albedoMean = uniform( new Color( 0.35, 0.2, 0.15 ) );
 		// contrast in log space (ratios to the mean), so it never goes negative or shifts the hue

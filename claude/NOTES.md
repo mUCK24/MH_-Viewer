@@ -28,6 +28,11 @@
   ```
   For GPU timing: `tick(); await r.backend.device.queue.onSubmittedWorkDone();` and take medians.
   Without the nodeFrame update everything measures ~0.4 ms and looks free.
+* **sharp resizes premultiplied by alpha.** A packed map whose alpha is data (MetaHuman SRMF: A = fuzz
+  mask, 0 on the lips and lid areas) loses its RGB wherever alpha is 0, and turns blocky where it is
+  small, even with `.removeAlpha()` on the same pipeline (it runs after the resize). Decode to raw RGB
+  first, then resize (`prepare-maps.mjs convert` does). Every SRM map built before this fix had G = R = 0
+  there: mirror-glossy lips and wet patches under the eyes at any Roughness setting.
 * **WGSL `smoothstep(low, high, x)` needs low < high.** A reversed call (`smoothstep(1.04, 0.94, x)`)
   silently returns 0 on Dawn. Write `smoothstep(lo, hi, x).oneMinus()` instead.
 * **TSL `a.mix( b, t )` is not `mix( a, b, t )`**: the method form treats `a` as the *factor*

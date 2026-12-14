@@ -712,6 +712,8 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				// the average skin roughness, the same on every character: 0 = glossy/wet, 1 = fully matte
 				slider( 'Roughness', { min: 0.05, max: 1, value: Math.min( 1, SKIN_ROUGHNESS_REF * skinParams.roughnessMul.value ),
 					onInput: ( v ) => skinParams.roughnessMul.value = v / SKIN_ROUGHNESS_REF } ),
+				// no texel glossier than this: the map's near-black lid margins and lip line stay wet but not mirror-like
+				slider( 'Min roughness', { min: 0.05, max: 0.6, value: skinParams.roughnessMin.value, onInput: ( v ) => skinParams.roughnessMin.value = v } ),
 				slider( 'Scatter', { min: 0, max: 1.5, value: skinParams.wrap.value.x / 0.42, onInput: ( v ) => skinParams.wrap.value.set( 0.42 * v, 0.16 * v, 0.08 * v ) } ),
 				slider( 'Normal', { min: 0, max: 3, value: ch.skinNormalStrength ?? 1, onInput: ( v ) => ch.setSkinNormalStrength( v ) } ),
 				// sharper sampling of the skin normal map, in mip levels: pores stay visible at portrait distance
