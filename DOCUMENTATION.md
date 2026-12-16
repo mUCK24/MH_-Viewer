@@ -48,13 +48,18 @@ config in the browser's storage; use **Export** to get the file.
 Other keys: `S` opens the Look panel and `A` opens the Animation panel. Drag a `.glb` file onto
 the page to view it.
 
+**Preview a folder:** the folder button (top right, key `O`), **Open folder…** in the Look tab, or
+dropping a folder (or several files) on the page lists every `.glb` in it, subfolders included, and
+shows the first. Click a file, or use `←` / `→`, to switch. The files are only read by the browser, not
+copied into the project.
+
 ### Settings panel (top-right button)
 
 **Look tab**
 
 | Section | Controls |
 | --- | --- |
-| **Model** | Character picker, loading a local file, and **Export character file** (one `.glb` to send, see section 5) |
+| **Model** | Character picker, loading a local file or a folder of them, and **Export character file** (one `.glb` to send, see section 5) |
 | **Config** | Save / Reset / Export / Import of the shared config (see section 3) |
 | **Lighting** | Light preset, light rotation, light strength, environment, exposure, tone mapping, shadow softness, floor shadow, backdrop colours |
 | **Character** | Expression presets, jaw open, turntable speed, **camera FOV** |

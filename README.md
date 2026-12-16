@@ -10,10 +10,12 @@ npm run build    # static site in dist/
 ```
 
 Put `.glb` files in `Models/` and they show up in the model picker automatically. You can also
-drag and drop a file onto the page. To open a specific model, use `?model=Firefighter M`.
+drag and drop a file onto the page, or open a whole folder of `.glb` files (the folder button, `O`,
+or drop the folder) and step through them with `←` `→`. To open a specific model, use `?model=Firefighter M`.
 Add `?debug` to get TSL shader stack traces in dev.
 
-Shortcuts: `1` `2` `3` switch camera shots, `T` turntable, `S` settings, `P` screenshot, `F` fullscreen.
+Shortcuts: `1` `2` `3` switch camera shots, `T` turntable, `S` settings, `P` screenshot, `F` fullscreen,
+`O` open folder, `←` `→` previous / next file in it.
 
 ## Why this stack
 

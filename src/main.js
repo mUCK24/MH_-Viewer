@@ -3,6 +3,7 @@ import { Viewer } from './viewer/Viewer.js';
 
 if ( import.meta.env.DEV && new URLSearchParams( location.search ).has( 'debug' ) ) Node.captureStackTrace = true;
 import { buildPanel } from './ui/Panel.js';
+import { FolderBrowser, readDrop } from './ui/FolderBrowser.js';
 import { skinParams } from './viewer/materials/SkinMaterial.js';
 import { eyeParams } from './viewer/materials/EyeMaterial.js';
 import { DEFAULTS } from './viewer/defaults.js';
@@ -113,8 +114,10 @@ function fail( err ) {
 
 }
 
+let hideLoader = 0;
 viewer.on( 'loading', ( { name, progress, text } ) => {
 
+	clearTimeout( hideLoader ); // the next load can start before the last one's fade-out
 	loader.classList.remove( 'hide' );
 	setProgress( progress, text ?? ( progress < 1 ? `Loading ${name}… ${Math.round( progress * 100 )}%` : 'Compiling shaders…' ) );
 
@@ -130,7 +133,7 @@ viewer.on( 'loaded', ( { name, stats } ) => {
 	].map( ( [ v, l ] ) => `<span><b>${v}</b> ${l}</span>` ).join( '' );
 	document.querySelectorAll( '[data-shot]' ).forEach( ( b ) => b.classList.toggle( 'active', b.dataset.shot === 'body' ) );
 	panel?.render();
-	setTimeout( () => loader.classList.add( 'hide' ), 150 );
+	hideLoader = setTimeout( () => loader.classList.add( 'hide' ), 150 );
 
 } );
 
@@ -319,7 +322,23 @@ const characterSettings = {
 
 let currentName = null;
 
-async function loadUrl( url, name ) {
+// a local folder of .glb files, previewed one at a time
+const folder = new FolderBrowser( $( 'folder' ), { onPick: ( entry ) => loadUrl( entry.url, entry.name ) } );
+
+// One load at a time: what is asked for during a load runs after it, and only the latest of those
+// (stepping quickly through a folder skips the ones in between).
+let loadQueue = Promise.resolve(), loadTicket = 0;
+
+function loadUrl( url, name ) {
+
+	const ticket = ++ loadTicket;
+	folder.select( url );
+	loadQueue = loadQueue.then( () => ticket === loadTicket ? loadNow( url, name ) : undefined );
+	return loadQueue;
+
+}
+
+async function loadNow( url, name ) {
 
 	try {
 
@@ -328,9 +347,11 @@ async function loadUrl( url, name ) {
 		// the settings go on before the character's shaders compile (they can change them)
 		const key = safeKey( models.find( ( m ) => m.url === url )?.file ?? name );
 		await viewer.loadModel( url, name, { prepare: () => applyCharacterSettings( key ) } );
+		folder.setError( url, null );
 
 	} catch ( e ) {
 
+		folder.setError( url, String( e?.message || e ) );
 		fail( e );
 
 	}
@@ -411,6 +432,7 @@ const screenshot = () => {
 
 const fullscreen = () => document.fullscreenElement ? document.exitFullscreen() : $( 'app' ).requestFullscreen();
 
+$( 'btn-folder' ).addEventListener( 'click', () => folder.browse() );
 $( 'btn-turntable' ).addEventListener( 'click', toggleTurntable );
 $( 'btn-panel' ).addEventListener( 'click', () => togglePanel( 'look' ) );
 $( 'btn-anim' ).addEventListener( 'click', () => togglePanel( 'animation' ) );
@@ -421,11 +443,15 @@ window.addEventListener( 'keydown', ( e ) => {
 
 	if ( e.target.closest( 'input, select, textarea' ) ) return;
 	const k = e.key.toLowerCase();
+	const plain = ! ( e.ctrlKey || e.metaKey || e.altKey ); // Alt+Left, Ctrl+O are the browser's
 	if ( k === 't' ) toggleTurntable();
 	else if ( k === 's' ) togglePanel( 'look' );
 	else if ( k === 'a' ) togglePanel( 'animation' );
 	else if ( k === 'p' ) screenshot();
 	else if ( k === 'f' ) fullscreen();
+	else if ( plain && k === 'o' ) folder.browse();
+	else if ( plain && k === 'arrowright' ) folder.step( 1 );
+	else if ( plain && k === 'arrowleft' ) folder.step( - 1 );
 	else if ( k === '1' ) document.querySelector( '[data-shot=body]' ).click();
 	else if ( k === '2' ) document.querySelector( '[data-shot=upper]' ).click();
 	else if ( k === '3' ) document.querySelector( '[data-shot=face]' ).click();
@@ -447,13 +473,24 @@ window.addEventListener( 'dragleave', () => {
 
 } );
 window.addEventListener( 'dragover', ( e ) => e.preventDefault() );
-window.addEventListener( 'drop', ( e ) => {
+window.addEventListener( 'drop', async ( e ) => {
 
 	e.preventDefault();
 	dragDepth = 0;
 	$( 'drop' ).hidden = true;
-	const file = [ ...e.dataTransfer.files ].find( ( f ) => /\.(glb|gltf)$/i.test( f.name ) );
-	if ( file ) loadFile( file );
+	try {
+
+		// a folder, or several files at once: listed; a single file: just opened
+		const { files, folder: title } = await readDrop( e.dataTransfer );
+		const found = files.filter( ( { file } ) => /\.(glb|gltf)$/i.test( file.name ) );
+		if ( title || found.length > 1 ) folder.open( files, title ?? 'Dropped files' );
+		else if ( found.length ) loadFile( found[ 0 ].file );
+
+	} catch ( err ) {
+
+		fail( err );
+
+	}
 
 } );
 
@@ -493,6 +530,7 @@ viewer.on( 'frame', ( dt ) => {
 		animations,
 		onPickModel: ( url ) => loadUrl( url, models.find( ( m ) => m.url === url )?.name ),
 		onFile: loadFile,
+		onOpenFolder: () => folder.browse(),
 		faceAnimations,
 		characterSettings,
 		testing: TESTING

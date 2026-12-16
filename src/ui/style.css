@@ -112,7 +112,25 @@ button:disabled { opacity: .4; cursor: default; }
 .overlay.drop { background: rgba(10, 10, 12, .7); border: 2px dashed var(--accent); font-size: 16px; }
 .error { color: #ff9a8a; }
 
+/* above the loading screen: another file can be picked while one loads, or after one failed */
+.folder {
+	position: absolute; z-index: 11; top: 72px; left: 16px; width: 260px; max-height: calc(100vh - 160px);
+	display: flex; flex-direction: column; padding: 8px;
+	background: var(--glass-strong); backdrop-filter: blur(16px); border: 1px solid var(--line); border-radius: 12px;
+}
+.folder-head { display: flex; align-items: center; gap: 8px; padding-left: 8px; }
+.folder-title { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-head button { padding: 4px 8px; color: var(--muted); }
+.folder-nav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; margin: 6px 0; }
+.folder-nav button { padding: 4px 0; background: rgba(255,255,255,.06); font-size: 15px; }
+.folder-nav output { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.folder-list { display: grid; gap: 2px; overflow-y: auto; scrollbar-width: thin; }
+.folder .clip { grid-template-columns: minmax(0, 1fr) auto; }
+.folder-path { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.folder .hint { padding: 0 8px 4px; }
+
 @media (max-width: 640px) {
+	.folder { top: 60px; left: 12px; right: 12px; width: auto; max-height: 28vh; }
 	.panel { left: 12px; right: 12px; width: auto; top: auto; bottom: 76px; max-height: 55vh; }
 	.toolbar { left: 12px; right: 12px; transform: none; }
 	.top-left .stats { display: none; }

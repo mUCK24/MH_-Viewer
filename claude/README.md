@@ -67,7 +67,7 @@ works straight after `npm install`; nothing has to be re-exported.
 
 Useful URLs: `?model=Pia`, `?model=Chinese%20F%20V1`, `?model=Firefighter%20M`; add `&debug` for TSL
 shader stack traces. Keys: `1/2/3` body/upper/face shot, `T` turntable, `S` look panel, `A`
-animation panel, `P` screenshot, `F` fullscreen.
+animation panel, `P` screenshot, `F` fullscreen, `O` open a folder of `.glb` files, `←` `→` step through it.
 
 In dev, `window.viewer`, `window.skinParams` and `window.eyeParams` are exposed for poking around.
 
@@ -85,6 +85,8 @@ In dev, `window.viewer`, `window.skinParams` and `window.eyeParams` are exposed 
 ```
 index.html, src/main.js     page shell, asset discovery (import.meta.glob over /Models, /Animations, /Hair), toolbar, loader
 src/ui/Panel.js, style.css  the settings panel (Look + Animation tabs)
+src/ui/FolderBrowser.js     a local folder of .glb files, listed and previewed one at a time (picker or drop);
+                            main.js loadUrl runs one load at a time, the latest request wins
 src/viewer/Viewer.js        renderer, camera, controls, model loading, per-frame loop, render modes
 src/viewer/PostFX.js        the post-processing frame graph
 src/viewer/Studio.js        light presets, environment, backdrop, shadow-catcher floor

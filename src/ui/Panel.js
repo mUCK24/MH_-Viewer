@@ -13,7 +13,7 @@ import { HEAD_MAPS } from '../viewer/HeadMaps.js';
 const libraryMaps = Object.fromEntries( Object.entries( import.meta.glob( '../../Models/Textures/*.{png,jpg,jpeg,webp,avif}', { query: '?url', import: 'default', eager: true } ) )
 	.map( ( [ path, url ] ) => [ url, path.split( '/' ).pop() ] ) );
 
-const h = ( tag, attrs = {}, ...children ) => {
+export const h = ( tag, attrs = {}, ...children ) => {
 
 	const el = document.createElement( tag );
 	for ( const [ k, v ] of Object.entries( attrs ) ) {
@@ -99,7 +99,7 @@ const section = ( title, ...rows ) => h( 'section', {}, h( 'h3', {}, title ), ..
 
 const fmtTime = ( t ) => t.toFixed( 1 ) + 's';
 
-export function buildPanel( el, viewer, { models, animations, faceAnimations = [], onPickModel, onFile, characterSettings, testing = false } ) {
+export function buildPanel( el, viewer, { models, animations, faceAnimations = [], onPickModel, onFile, onOpenFolder, characterSettings, testing = false } ) {
 
 	const post = viewer.post;
 	const ch = viewer.character;
@@ -652,7 +652,8 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				models.length ? select( 'Character', { options: modelOptions, value: viewer.currentUrl, onChange: onPickModel } ) : null,
 				h( 'button', { class: 'file-btn', onclick: () => fileInput.click() }, 'Open .glb…' ),
 				fileInput,
-				h( 'p', { class: 'hint' }, 'Or drag & drop a file anywhere.' ),
+				onOpenFolder ? h( 'button', { class: 'file-btn', onclick: onOpenFolder }, 'Open folder…' ) : null,
+				h( 'p', { class: 'hint' }, 'Or drag & drop a file or a folder anywhere. ← / → step through a folder.' ),
 				characterSettings?.exportCharacter ? h( 'button', { class: 'file-btn', onclick: async ( e ) => {
 
 					e.currentTarget.disabled = true;
