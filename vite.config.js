@@ -196,6 +196,7 @@ function ktx2Encoder() {
  * public/ folder). Each folder's full .glb (not *_Lite.glb) is listed by `virtual:character-library`
  * and served from /__characters/<folder>/<file>. Folders without a full .glb, or whose
  * character.json says `hidden`, are skipped. Set CHARACTER_LIBRARY to use another folder.
+ * The folder is read on every page load, so a new character only needs a refresh.
  * A static build lists nothing (the library is several GB); it uses Models/ only.
  */
 const CHARACTER_LIBRARY = process.env.CHARACTER_LIBRARY || 'O:/Projects/MH2Web/viewer/public';
@@ -254,6 +255,21 @@ function characterLibrary() {
 
 		},
 		configureServer( server ) {
+
+			// scan the folder again on every page load: characters added while the server runs show up
+			server.middlewares.use( ( req, res, next ) => {
+
+				if ( req.url.includes( id ) ) {
+
+					const { moduleGraph } = server.environments.client;
+					const module = moduleGraph.getModuleById( '\0' + id );
+					if ( module ) moduleGraph.invalidateModule( module );
+
+				}
+
+				next();
+
+			} );
 
 			const root = path.resolve( CHARACTER_LIBRARY );
 			server.middlewares.use( '/__characters', ( req, res, next ) => {

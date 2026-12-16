@@ -23,7 +23,17 @@
  * was made on another head and Unreal's binding warps it onto this one, which a rigid fit can't redo
  * (it slid the Saudi women's hair over their faces): it stays as authored and is flagged. Except a
  * groom nowhere near the head (median over 50 mm) that a scale and shift land within 4 mm of the
- * skin: made on a differently sized head (Gladiator_F's Main_Hair, ×0.8), it is fitted.
+ * skin: made on a differently sized head, it is fitted (first check its binding for a source mesh: BOUND).
+ *
+ * BOUND: grooms whose Unreal binding has a Source Skeletal Mesh, i.e. made on another head and moved onto
+ * this one. bind-groom.mjs does that first, from the two meshes ue_dump_mesh.py wrote to <build>/heads.
+ *
+ * PLAITED: grooms with long plaits, which a strand's usual 24 points flatten: dumped with more, then split.
+ *
+ * MOVED: a hair group that Unreal shows somewhere else than its groom has it.
+ *
+ * BORROWED: characters whose BP has an empty Hair component, but whose library hair cards are another
+ * character's groom (same card mesh). Their hair is that groom, moved to their head (transfer-groom.mjs).
  *
  * The viewer draws one groom per layer, so several grooms of one kind (Gladiator_F's Main_Hair and
  * Back_Hair) are converted to <build>/Hair/parts and merged into one <build>/Hair file.
@@ -53,6 +63,37 @@ const MODE = args[ 0 ];
 const MAX_AUTHORED = 2; // mm: median root-to-skin distance of a groom kept as authored
 const MAX_FIT_MOVE = 10; // mm: the most the fit may move the roots (else the groom stays as authored, flagged)…
 const FAR = 50, MAX_FAR_FIT = 4; // mm: …unless it is nowhere near the head and the fit lands it on the skin
+
+// the grooms whose binding has a source mesh (claude/GROOM_PIPELINE.md, "Grooms bound from another head")
+// and that binding's two meshes, <build>/heads/<name>_{src,dst}.tri
+const BOUND = {
+	CineFemale01: { Hair: 'CineFemale01' },
+	CineMale03: { Art: 'CineMale03' },
+	Gladiator_F: { Back_Hair: 'Gladiator_F__Back_Hair', Main_Hair: 'Gladiator_F__Main_Hair' }
+};
+
+// grooms with long plaits that a strand's usual 24 points flatten: dumped with many more, then cut into
+// shorter strands (groom2hair.mjs --split), with the group widths the GroomAsset sets
+const PLAITED = {
+	FactoryWorker_F: { Hair_S_Cornrows: { dump: 320, points: 16, split: 0.35, widths: '0:0.01,1:0.01' } }
+};
+
+// Pilot_F_2's NPC BP wears her high ponytail groom twice: `Hair`, and `Tail` pinned to the head bone 4.2 cm
+// lower and 1.3 cm further back, so the ponytail (group 1) hangs out under her hat instead of through it.
+// One copy here: the scalp hair of the first, the ponytail at the height of the second but 2 cm further forward,
+// so that its base sits in the hair (the second copy's own scalp hair closes that gap in Unreal). cm, Unreal axes
+const MOVED = {
+	Pilot_F_2: { Hair_L_HighPonytail: '1:0,0.7,-4.18' }
+};
+
+// the donor with the same hairstyle whose head is closest (claude/PLAN_ALL_CHARACTERS.md, "Borrowed hair")
+const BORROWED = {
+	Busdriver_F: { from: 'Concierge_F', groom: 'Hair_M_BobStraight' },
+	Formal_F3: { from: 'Formal_OW_F1', groom: 'Hair_M_BobStraight' },
+	Indian_F_2: { from: 'Indian_F_1', groom: 'Hair_S_LowPonytail' },
+	Nurse_F: { from: 'Deliverydriver_F', groom: 'Hair_S_LowPonytail' },
+	Paramedic_F: { from: 'Doctor_F', groom: 'Hair_S_LowPonytail' }
+};
 
 const SOURCE = path.join( BUILD, 'Source' );
 const CURVES = path.join( BUILD, 'grooms' );
@@ -113,7 +154,7 @@ function merges( c ) {
 function list() {
 
 	const lines = [];
-	for ( const c of characters ) for ( const g of grooms( c ) ) if ( ! fs.existsSync( g.curves ) ) lines.push( `${g.asset} ${g.points} ${path.basename( g.curves, '.ucurves' )}` );
+	for ( const c of characters ) for ( const g of grooms( c ) ) if ( ! fs.existsSync( g.curves ) ) lines.push( `${g.asset} ${PLAITED[ c ]?.[ g.asset.split( '/' ).pop() ]?.dump ?? g.points} ${path.basename( g.curves, '.ucurves' )}` );
 	fs.mkdirSync( BUILD, { recursive: true } );
 	fs.writeFileSync( path.join( BUILD, 'grooms.txt' ), lines.join( '\n' ) + '\n' );
 	console.log( `${lines.length} grooms to export (${characters.length} characters) -> ${path.join( BUILD, 'grooms.txt' )}` );
@@ -134,7 +175,20 @@ async function convertOne( c, g ) {
 
 	if ( ! fs.existsSync( g.curves ) ) return { error: 'not exported' };
 	const head = match[ c ].head.material;
-	const a = [ 'scripts/groom2hair.mjs', g.curves, '--fit', path.join( SOURCE, `${c}_Groom.glb` ), '--points', String( g.points ), '-o', g.hair ];
+	const name = g.asset.split( '/' ).pop(), isBound = BOUND[ c ]?.[ name ] !== undefined, plaited = PLAITED[ c ]?.[ name ];
+	let curves = g.curves;
+	if ( isBound ) {
+
+		curves = g.curves.replace( /\.ucurves$/, '.bound.ucurves' );
+		const mesh = ( x ) => path.join( BUILD, 'heads', `${BOUND[ c ][ name ]}_${x}.tri` );
+		const { error, out } = await run( [ 'scripts/bind-groom.mjs', g.curves, mesh( 'src' ), mesh( 'dst' ), '-o', curves ] );
+		if ( error ) return { error: out.trim().split( '\n' ).pop() };
+
+	}
+
+	const a = [ 'scripts/groom2hair.mjs', curves, '--fit', path.join( SOURCE, `${c}_Groom.glb` ), '--points', String( plaited?.points ?? g.points ), '-o', g.hair ];
+	if ( plaited ) a.push( '--split', String( plaited.split ), '--group-widths', plaited.widths );
+	if ( MOVED[ c ]?.[ name ] ) a.push( '--move-group', MOVED[ c ][ name ] );
 	if ( ! /^head(\.\d+)?$/i.test( head ) ) a.push( '--head-material', `^${head.replace( /[.*+?^${}()|[\]\\]/g, '\\$&' )}$` );
 	const t = Date.now();
 
@@ -142,14 +196,14 @@ async function convertOne( c, g ) {
 	let { error, out } = await run( [ ...a, '--align-only' ] );
 	if ( error ) return { error: out.trim().split( '\n' ).pop() };
 	const r = { strands: num( /: (\d+) strands x/, out ), authored: num( /roots to skin median ([\d.]+) mm/, out ), authored90: num( /90 % within ([\d.]+) mm/, out ),
-		fitMoves: num( /moving the roots ([\d.]+) mm/, out ), method: 'as authored' };
+		fitMoves: num( /moving the roots ([\d.]+) mm/, out ), method: isBound ? 'bound' : 'as authored' };
 	r.fitErr = Math.min( ...[ ...out.matchAll( /mean root distance ([\d.]+) mm/g ) ].map( ( m ) => + m[ 1 ] ) );
 
 	// a little off the skin (the GLB's head differs a bit from Unreal's): fitted instead. Further off
 	// (made on another head and warped onto this one by Unreal's binding): kept and flagged, as a rigid
 	// fit can't redo the warp, unless it is nowhere near the head and a scale and shift land it on the skin
 	const far = r.authored > FAR && r.fitErr <= MAX_FAR_FIT;
-	if ( ! ( r.authored <= MAX_AUTHORED ) && ! ( r.fitMoves <= MAX_FIT_MOVE ) && ! far ) r.flag = 'off the head';
+	if ( isBound ) { /* it sits where Unreal puts it */ } else if ( ! ( r.authored <= MAX_AUTHORED ) && ! ( r.fitMoves <= MAX_FIT_MOVE ) && ! far ) r.flag = 'off the head';
 	else if ( ! ( r.authored <= MAX_AUTHORED ) ) {
 
 		( { error, out } = await run( a ) );
@@ -189,6 +243,19 @@ async function convert() {
 
 	} ) );
 
+	// after every donor is converted
+	for ( const c of characters ) {
+
+		const b = BORROWED[ c ];
+		if ( ! b ) continue;
+		const out = path.join( HAIR, `${b.groom}_${c}.hair` ), glb = ( x ) => path.join( SOURCE, `${x}_Groom.glb` );
+		const { error, out: log } = await run( [ 'scripts/transfer-groom.mjs', path.join( HAIR, `${b.groom}_${b.from}.hair` ), glb( b.from ), glb( c ), '-o', out ] );
+		const r = { kind: 'hair', method: `from ${b.from}`, ...( error ? { error: log.trim().split( '\n' ).pop() } : { strands: num( /: (\d+) strands x/, log ), moved: num( /roots moved ([\d.]+) mm/, log ), authored: num( /off the skin median ([\d.]+) mm/, log ), mb: num( /, ([\d.]+) MB/, log ) } ) };
+		( report[ c ] ??= {} )[ path.basename( out ) ] = r;
+		console.log( `${error ? '!!' : '  '} ${c.padEnd( 17 )} ${path.basename( out ).padEnd( 44 )} ${JSON.stringify( r )}` );
+
+	}
+
 	// one file per layer, and the plan's check: a lash groom per character (the cards are gone)
 	for ( const c of characters ) {
 
@@ -213,9 +280,12 @@ async function convert() {
 
 	}
 
-	fs.writeFileSync( path.join( BUILD, 'grooms.report.json' ), JSON.stringify( report, null, 1 ) + '\n' );
+	// --only updates its characters and keeps the others'
+	const reportFile = path.join( BUILD, 'grooms.report.json' );
+	const before = ONLY.length && fs.existsSync( reportFile ) ? JSON.parse( fs.readFileSync( reportFile, 'utf8' ) ) : {};
+	fs.writeFileSync( reportFile, JSON.stringify( { ...before, ...report }, null, 1 ) + '\n' );
 	const all = Object.values( report ).flatMap( ( r ) => Object.entries( r ).filter( ( [ k ] ) => k !== 'notes' ).map( ( [ , v ] ) => v ) );
-	console.log( `\n${all.filter( ( r ) => ! r.error ).length} of ${jobs.length} converted, ${all.filter( ( r ) => r.flag ).length} flagged, in ${( ( Date.now() - t0 ) / 1000 ).toFixed( 0 )} s` );
+	console.log( `\n${all.filter( ( r ) => ! r.error ).length} of ${jobs.length + characters.filter( ( c ) => BORROWED[ c ] ).length} converted, ${all.filter( ( r ) => r.flag ).length} flagged, in ${( ( Date.now() - t0 ) / 1000 ).toFixed( 0 )} s` );
 	for ( const [ c, r ] of Object.entries( report ) ) if ( r.notes ) console.log( `  ${c}: ${r.notes.join( '; ' )}` );
 
 }

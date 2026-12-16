@@ -15,7 +15,9 @@ import {
  * - fabric: Charlie sheen (fuzz on the silhouette and at grazing angles, tinted by the fabric
  *   colour), wrapped diffuse (light bleeding round folds, like Unreal's cloth shading model) and a
  *   weaker dielectric specular (F0 ~ 0.02);
- * - hard parts: plain GGX with the full dielectric specular (F0 0.04), no sheen.
+ * - hard parts: plain GGX with the full dielectric specular (F0 0.04), no sheen;
+ * - metal, where the file has a metallic map (Gladiator_F's armour; texture B x factor): reflects in
+ *   its own colour, never fabric. The other exports have metallic 0.
  * One shared set of uniforms (clothParams) drives every garment, for the UI and the settings.
  */
 export const clothParams = {
@@ -77,9 +79,11 @@ export class ClothMaterial extends THREE.MeshPhysicalNodeMaterial {
 		// roughness drives everything: per texel, from the texture (G) and the glTF factor
 		const texRough = src.roughnessMap ? texture( src.roughnessMap ).g : float( 1 );
 		const rough = texRough.mul( src.roughness ?? 1 ).mul( P.roughness ).clamp( 0.04, 1 );
-		const fabric = smoothstep( P.fabricThreshold.sub( 0.12 ), P.fabricThreshold.add( 0.12 ), rough );
+		const metal = src.metalnessMap && src.metalness > 0 ? texture( src.metalnessMap ).b.mul( src.metalness ) : null;
+		const rougher = smoothstep( P.fabricThreshold.sub( 0.12 ), P.fabricThreshold.add( 0.12 ), rough );
+		const fabric = metal ? rougher.mul( metal.oneMinus() ) : rougher;
 		this.roughnessNode = rough;
-		this.metalnessNode = float( 0 );
+		this.metalnessNode = metal ?? float( 0 );
 		this.fabric = fabric;
 
 		const base = src.map ? texture( src.map ) : vec4( 1 );

@@ -22,6 +22,7 @@ export const KIND_OF = { map: 'color', normalMap: 'normal', roughnessMap: 'data'
 const UASTC = ( lambda ) => [ '--encode', 'uastc', '--uastc-quality', '2', '--uastc-rdo', '--uastc-rdo-l', String( lambda ), '--zstd', '18' ];
 export const encodeArgs = ( kind, { roughRdo = 1 } = {} ) => ( {
 	color: [ '--encode', 'basis-lz', '--qlevel', '255', '--clevel', '4' ],
+	fine: UASTC( 0.5 ), // colour where ETC1S's 5-bit block colours show: dark skin (split-body-skin.mjs)
 	normal: UASTC( 0.5 ),
 	data: UASTC( roughRdo )
 } )[ kind ];
@@ -34,12 +35,12 @@ export function findKtx( given = null ) {
 }
 
 /**
- * Encodes an image (png / jpg / webp bytes) as KTX2 with mipmaps. `kind`: 'color' (sRGB), 'normal' or
+ * Encodes an image (png / jpg / webp bytes) as KTX2 with mipmaps. `kind`: 'color' or 'fine' (sRGB), 'normal' or
  * 'data' (linear). `maxSize` scales it down to that many texels on a side (0 keeps the size); a side that
  * is not a multiple of 4 is scaled to the nearest one.
  * Returns { data: Buffer, width, height, sourceWidth, sourceHeight }.
  */
-export async function encodeKtx2( source, { kind, srgb = kind === 'color', maxSize = 0, roughRdo = 1, ktx = findKtx() } ) {
+export async function encodeKtx2( source, { kind, srgb = kind === 'color' || kind === 'fine', maxSize = 0, roughRdo = 1, ktx = findKtx() } ) {
 
 	const args = encodeArgs( kind, { roughRdo } );
 	if ( ! args ) throw new Error( `unknown kind of map "${kind}"` );

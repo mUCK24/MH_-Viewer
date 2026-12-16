@@ -239,7 +239,10 @@ export function bindMouthCavity( root ) {
 
 		if ( ! o.isMesh ) return;
 		if ( o.material?.isTeethMaterial ) teeth = o;
-		if ( o.material?.isSkinMaterial && ( ! head || o.geometry.attributes.position.count > head.geometry.attributes.position.count ) ) head = o;
+		if ( ! o.material?.isSkinMaterial ) return;
+		// the face has the morph targets; a body in the skin shader (BodySkin) can have more vertices
+		const rank = ( m ) => ( m.geometry.morphAttributes.position?.length ? 1e9 : 0 ) + m.geometry.attributes.position.count;
+		if ( ! head || rank( o ) > rank( head ) ) head = o;
 
 	} );
 	if ( ! teeth || ! head ) return;

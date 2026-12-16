@@ -11,7 +11,7 @@
  *
  * - the body: the 3D component (outfit vertices welded by position) that shares vertices with the
  *   head's neck seam, as a MetaHuman body does (98 of them). Garments never touch the head this way,
- *   and a character whose outfit covers the neck has no such component: it is left alone.
+ *   and a character whose outfit covers the neck has no such component: see "covered neck".
  * - the gain: the head's skin at the neck (the two rings of triangles beside the seam) over the body's
  *   skin colour as a whole (linear RGB, per channel; near-black texels left out, and only the dominant
  *   colour, so fabric painted onto the body doesn't count), scaled so the body's neck comes out as
@@ -26,6 +26,11 @@
  * - along the seam: the average matches, but the tone varies round the neck. Per seam point the head
  *   over the body (two rings each side), smoothed along the seam over 4 cm (median; points over 2x off,
  *   such as a strap painted on the body, dropped), and faded into the body over 12 cm.
+ *
+ * - covered neck (a collar: most uniforms and suits): the body is then the components of the hands (by
+ *   their joints), and the gain brings their skin as a whole to the middle of two tones of the head: all its
+ *   skin below the eyes, and the front of the face (Stephane's neck is yellower than his cheeks: matched to
+ *   the first alone, his hands looked yellow). No seam pass. Left alone when the hands aren't skin-coloured (gloves).
  *
  * The gain is applied, the neck measured again and the gain corrected (a texel at the edge of the skin
  * colour gets only part of it) until the neck is within 2.5 %, then the seam pass. The fixed texture
@@ -54,6 +59,7 @@ const BUILD = opt( '--build', 'Y:/MH_Build' );
 const ONLY = opt( '--only', '' ).split( ',' ).filter( Boolean );
 const MATCH = opt( '--match', 'Settings/characters.match.json' );
 const REPORT = args.includes( '--report' );
+const HAND = /^(hand|thumb|index|middle|ring|pinky)_/i;
 const SEAM = 20; // shared vertices that make a component the body
 const TOLERANCE = 0.05; // |log gain| under this: already matches
 const GUTTER = 4; // texels of gutter at least (the island padding: 1/64 of the atlas width)
@@ -220,7 +226,9 @@ async function character( c, m ) {
 	for ( let i = 0; i < hp.length / 3; i ++ ) headKeys.add( key( hp, i ) );
 
 	// the body: the welded component of an outfit primitive with the most vertices on the head's seam
-	let body = null;
+	let body = null, hands = null;
+	const jointNames = new Map();
+	for ( const node of doc.getRoot().listNodes() ) if ( node.getMesh() && node.getSkin() ) for ( const p of node.getMesh().listPrimitives() ) jointNames.set( p, node.getSkin().listJoints().map( ( x ) => x.getName() ) );
 	for ( const prim of prims ) {
 
 		if ( ! outfit.has( prim.getMaterial()?.getName() ) || ! prim.getMaterial().getBaseColorTexture() ) continue;
@@ -240,17 +248,33 @@ async function character( c, m ) {
 
 		const seam = new Map();
 		for ( let i = 0; i < n; i ++ ) if ( headKeys.has( key( pos, i ) ) ) seam.set( find( i ), ( seam.get( find( i ) ) ?? 0 ) + 1 );
-		for ( const [ root, count ] of seam ) if ( count >= SEAM && count > ( body?.seam ?? 0 ) ) body = { prim, root, seam: count, find, idx };
+		for ( const [ root, count ] of seam ) if ( count >= SEAM && count > ( body?.seam ?? 0 ) ) body = { prim, roots: new Set( [ root ] ), seam: count, find, idx };
+
+		// the components mostly on hand joints' side: those with over 200 vertices carried by a hand or a finger
+		const J = prim.getAttribute( 'JOINTS_0' ), W = prim.getAttribute( 'WEIGHTS_0' ), names = jointNames.get( prim );
+		if ( ! J || ! W || ! names ) continue;
+		const onHand = new Map(), je = [], we = [];
+		for ( let i = 0; i < n; i ++ ) {
+
+			J.getElement( i, je ); W.getElement( i, we );
+			if ( HAND.test( names[ je[ we.indexOf( Math.max( ...we ) ) ] ] ?? '' ) ) onHand.set( find( i ), ( onHand.get( find( i ) ) ?? 0 ) + 1 );
+
+		}
+
+		const roots = [ ...onHand ].filter( ( [ , count ] ) => count > 200 ), count = roots.reduce( ( a, [ , v ] ) => a + v, 0 );
+		if ( count > ( hands?.count ?? 0 ) ) hands = { prim, roots: new Set( roots.map( ( [ root ] ) => root ) ), seam: 0, count, find, idx };
 
 	}
 
-	if ( ! body ) return { skipped: 'no body skin at the neck (the outfit covers it)' };
+	const covered = ! body;
+	body ??= hands;
+	if ( ! body ) return { skipped: 'no body skin at the neck (the outfit covers it), no hands' };
 
 	const mat = body.prim.getMaterial(), tex = mat.getBaseColorTexture();
 	if ( tex.getExtras().bodySkinGain && ! REPORT ) return { skipped: `already fixed (${tex.getName()} extras.bodySkinGain): run prepare-maps.mjs strip for it first to redo` };
 	const uv = body.prim.getAttribute( 'TEXCOORD_0' ).getArray();
 	const tris = [], others = [];
-	for ( let t = 0; t < body.idx.length; t += 3 ) ( body.find( body.idx[ t ] ) === body.root ? tris : others ).push( [ body.idx[ t ], body.idx[ t + 1 ], body.idx[ t + 2 ] ] );
+	for ( let t = 0; t < body.idx.length; t += 3 ) ( body.roots.has( body.find( body.idx[ t ] ) ) ? tris : others ).push( [ body.idx[ t ], body.idx[ t + 1 ], body.idx[ t + 2 ] ] );
 
 	// the neck seam on both sides, and two rings of triangles beside it
 	const bpos = body.prim.getAttribute( 'POSITION' ).getArray(), seamKeys = new Set(), bodySeam = [];
@@ -268,8 +292,12 @@ async function character( c, m ) {
 
 	};
 
-	const bodyRing = texelsOf( ringTris( tris, bodySeam, 2 ), uv, img );
-	const headRing = texelsOf( ringTris( headTris, headSeam, 2 ), head.getAttribute( 'TEXCOORD_0' ).getArray(), headImg );
+	// covered neck: the hands against the head's skin below the eyes (over 11 cm under the crown)
+	const unit = extent > 5 ? 1 : 0.01; // centimetres
+	let crown = - Infinity;
+	for ( let i = 1; i < hp.length; i += 3 ) crown = Math.max( crown, hp[ i ] );
+	const bodyRing = texelsOf( covered ? tris : ringTris( tris, bodySeam, 2 ), uv, img );
+	const headRing = texelsOf( covered ? headTris.filter( ( t ) => hp[ t[ 0 ] * 3 + 1 ] < crown - 11 * unit ) : ringTris( headTris, headSeam, 2 ), head.getAttribute( 'TEXCOORD_0' ).getArray(), headImg );
 	// skin-coloured texels only (red > green > blue, any brightness): where an outfit is painted onto
 	// the body over the neck (Indian_F_1), its ring is fabric, and there's no seam to fix
 	const skinLike = ( im ) => ( i ) => {
@@ -280,7 +308,7 @@ async function character( c, m ) {
 	};
 
 	const bodySkin = dominant( img.px, img.channels, bodyRing.filter( skinLike( img ) ) ), headSkin = dominant( headImg.px, headImg.channels, headRing.filter( skinLike( headImg ) ) );
-	if ( bodySkin.length < Math.max( 500, bodyRing.length / 4 ) ) return { skipped: `no skin at the neck (${bodyRing.length ? ( 100 * bodySkin.length / bodyRing.length ).toFixed( 0 ) : 0} % of the ring: the outfit covers it)` };
+	if ( bodySkin.length < Math.max( 500, bodyRing.length / 4 ) ) return { skipped: `no skin ${covered ? 'on the hands' : 'at the neck'} (${bodyRing.length ? ( 100 * bodySkin.length / bodyRing.length ).toFixed( 0 ) : 0} % of the ring: the outfit covers it)` };
 	// the colour balance from the body's skin as a whole (the neck can differ: Indian_F_2's is redder
 	// than her arms, and a balance taken there turned them yellow); the brightness from the neck, where
 	// the eye compares them (Viking's torso is painted darker than his neck: sized on the whole body it
@@ -290,9 +318,20 @@ async function character( c, m ) {
 	for ( let i = 0; i < mask.length; i ++ ) if ( mask[ i ] ) bodyAll.push( i );
 	const bodyWhole = dominant( img.px, img.channels, bodyAll.filter( skinLike( img ) ) );
 	const bodyMean = skinMean( img.px, img.channels, bodyWhole );
-	const headSkinMean = skinMean( headImg.px, headImg.channels, headSkin ), neckMean = skinMean( img.px, img.channels, bodySkin );
+	let headSkinMean = skinMean( headImg.px, headImg.channels, headSkin );
+	const neckMean = skinMean( img.px, img.channels, bodySkin );
 	if ( ! bodyMean || ! headSkinMean || ! neckMean ) return { skipped: 'too little skin at the neck to measure' };
-	const level = luma( ...headSkinMean ) / luma( ...neckMean.map( ( v, k ) => v * headSkinMean[ k ] / bodyMean[ k ] ) );
+	if ( covered ) {
+
+		let nose = - Infinity;
+		for ( let i = 2; i < hp.length; i += 3 ) nose = Math.max( nose, hp[ i ] );
+		const front = headTris.filter( ( t ) => hp[ t[ 0 ] * 3 + 1 ] < crown - 11 * unit && hp[ t[ 0 ] * 3 + 1 ] > crown - 19 * unit && hp[ t[ 0 ] * 3 + 2 ] > nose - 8 * unit );
+		const face = skinMean( headImg.px, headImg.channels, dominant( headImg.px, headImg.channels, texelsOf( front, head.getAttribute( 'TEXCOORD_0' ).getArray(), headImg ).filter( skinLike( headImg ) ) ) );
+		if ( face ) headSkinMean = headSkinMean.map( ( v, k ) => Math.sqrt( v * face[ k ] ) );
+
+	}
+
+	const level = covered ? 1 : luma( ...headSkinMean ) / luma( ...neckMean.map( ( v, k ) => v * headSkinMean[ k ] / bodyMean[ k ] ) );
 	const headMean = headSkinMean.map( ( v ) => v * level ); // what the body's skin as a whole should become
 	const gain = headMean.map( ( v, k ) => v / bodyMean[ k ] );
 	const r = { material: mat.getName(), image: tex.getName(), seam: body.seam, bodyTris: tris.length, head: headMean.map( ( v ) => + v.toFixed( 4 ) ), body: bodyMean.map( ( v ) => + v.toFixed( 4 ) ), gain: gain.map( ( v ) => + v.toFixed( 3 ) ) };
@@ -306,7 +345,7 @@ async function character( c, m ) {
 
 		if ( prim.getMaterial()?.getBaseColorTexture() !== tex || ! prim.getIndices() ) continue;
 		const pi = prim.getIndices().getArray(), puv = prim.getAttribute( 'TEXCOORD_0' ).getArray(), list = [];
-		for ( let t = 0; t < pi.length; t += 3 ) if ( prim !== body.prim || body.find( pi[ t ] ) !== body.root ) list.push( [ pi[ t ], pi[ t + 1 ], pi[ t + 2 ] ] );
+		for ( let t = 0; t < pi.length; t += 3 ) if ( prim !== body.prim || ! body.roots.has( body.find( pi[ t ] ) ) ) list.push( [ pi[ t ], pi[ t + 1 ], pi[ t + 2 ] ] );
 		rasterize( puv, list, img.w, img.h, used );
 
 	}
@@ -389,7 +428,6 @@ async function character( c, m ) {
 	// head paler and pinker than the body). Per seam point, head over body on two rings of each side,
 	// smoothed along the seam (median within SEAM_RADIUS, outliers dropped: a strap painted over the
 	// body), faded into the body over FADE from the seam.
-	const unit = extent > 5 ? 1 : 0.01; // centimetres
 	const huv = head.getAttribute( 'TEXCOORD_0' ).getArray();
 	const bodyAt = new Map();
 	for ( const i of bodySeam ) { const k = key( bpos, i ); if ( ! bodyAt.has( k ) ) bodyAt.set( k, [] ); bodyAt.get( k ).push( i ); }

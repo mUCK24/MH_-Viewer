@@ -290,8 +290,8 @@ Only the left eye's maps are used, for both eyes.
 
 **KTX2 maps:** each eye / blink / teeth map may also be there as `<name>.ktx2` beside its image
 (`node scripts/ktx2-maps.mjs [--only A,B] [--force]`: colour `_BC` → ETC1S sRGB, normal `_N` → UASTC,
-the rest (CM1 delta, blink mask, teeth SRM) → UASTC linear at full size; skips Pia, Stephane and
-Chinese_F_V1, left as they were). The viewer loads the `.ktx2` when there is one (HeadMaps.js
+the rest (CM1 delta, blink mask, teeth SRM) → UASTC linear at full size; skips Pia,
+left as she was). The viewer loads the `.ktx2` when there is one (HeadMaps.js
 `ktx2Last`, through the character's KTX2Loader), `pack-character.mjs` packs the `.ktx2`, and builds
 ship only the `.ktx2` (vite.config.js `ktx2MapsOnly` keeps the images that have none). The image stays
 as the source. A `.ktx2` is ~3× its JPEG on disk (all 370: 29.5 → 102 MB) but stays compressed on

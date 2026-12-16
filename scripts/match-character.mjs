@@ -48,7 +48,20 @@ const REVIEW = opt( '--review', '' );
 const [ MANIFEST = 'Settings/characters.manifest.json', LIBRARY = 'O:/Projects/MH2Web/viewer/public' ] = args;
 
 // Unreal folder (AS_MH, MHbackup) -> MH2Web folder, where the names differ
-const ALIASES = { Kioko: 'Kiko', Chinese_M_V2: 'Chinese_M2', Laborer: 'Laborer_M', Police_F: 'Police2_F', Sales_Women: 'Sales_F' };
+const ALIASES = { Kioko: 'Kiko', Chinese_M_V2: 'Chinese_M2', Laborer: 'Laborer_M', Police_F: 'Police2_F', Sales_Women: 'Sales_F', Sales_Man: 'Sales_M' };
+
+// characters whose library folder only has the *_Lite.glb (94-103 of the 242-251 face morph targets):
+// the full model, from the folder the library was published from
+const FULL_MODELS = {
+	Pilot_F_2: 'O:/Downloads/Web_MH/Pilot_F_2/Pilot_F_2.glb',
+	Sales_Man: 'O:/Downloads/Web_MH/Sales_M/Sales_M.glb',
+	School_OfficerM: 'O:/Downloads/Web_MH/School_OfficerM/School_OfficerM.glb',
+	// not in the library at all
+	Female_Doctor: 'O:/Downloads/Web_MH/FemaleDoctor/FemaleDoctor.glb',
+	Gladiator_M: 'O:/Downloads/Web_MH/Gladiator_M/Gladiator.glb', // Unreal folder GLADIATOR: rename its manifest entry
+	FormalWomen1: 'Y:/MH_Build/three/models/FormalWomen1.glb', // the user's archives, 2026-12-16
+	Jesse: 'Y:/MH_Build/three/models/JesseMH.glb'
+};
 
 // hand decisions for primitives the rules can't decide: { <character>: { '<node>/<material>': role } }
 const OVERRIDES = {};
@@ -57,6 +70,7 @@ const OVERRIDES = {};
 // requirement 4 holds, these characters end up without that hair): { <character>: [ card kinds ] }
 // MHbackup's Busdriver_F, Nurse_F, Paramedic_F and Player_F_2: the same case as Formal_F3 (an empty Hair
 // component), the same decision (2026-12-12)
+// Most have hair again: another character's, moved to their head (BORROWED in prepare-grooms.mjs)
 const REMOVE_WITHOUT_GROOM = {
 	NNP_CH2: [ 'hair' ], PNN_CH1: [ 'hair' ], Formal_F3: [ 'hair' ], Indian_F_2: [ 'hair' ],
 	Busdriver_F: [ 'hair' ], Nurse_F: [ 'hair' ], Paramedic_F: [ 'hair' ], Player_F_2: [ 'hair' ]
@@ -137,7 +151,7 @@ function findFolder( c, folders ) {
 const ROLE_RULES = [
 	[ 'hidden', /(^|[^a-z])hide|invisible|proxy|collision/i ],
 	[ 'eyeOcclusion', /occlusion|tearline|eye_?edge|eyeshell|eye_?shell/i ],
-	[ 'hairCard', /lash|brow|hair|beard|goatee|stubble|sideburn|mustache|moustache|fuzz|peach/i ],
+	[ 'hairCard', /lash|brow|hair|beard|goatee|stubble|sideburn|stach|fuzz|peach/i ],
 	[ 'eye', /eye|iris|cornea|sclera/i ],
 	[ 'mouth', /teeth|tooth|tongue|gum|mouth|saliva/i ],
 	[ 'skin', /skin|head|face|body|torso|arm|leg|hand|feet|foot|neck/i ]
@@ -146,7 +160,7 @@ const ROLE_RULES = [
 function cardKind( text ) {
 
 	if ( /lash/i.test( text ) ) return 'lashes';
-	if ( /mustache|moustache/i.test( text ) ) return 'mustache';
+	if ( /stach/i.test( text ) ) return 'mustache';
 	if ( /beard|goatee|stubble|sideburn/i.test( text ) ) return 'beard';
 	if ( /brow/i.test( text ) ) return 'brows';
 	if ( /fuzz|peach/i.test( text ) ) return 'fuzz';
@@ -158,7 +172,7 @@ function classify( mat, mapName ) {
 
 	const name = mat.name || '';
 	const cutOut = mat.alphaMode === 'BLEND' || mat.alphaMode === 'MASK';
-	if ( cutOut && /hair|facial_|beard|goatee|mustache|moustache|brow/i.test( mapName ) ) return 'hairCard';
+	if ( cutOut && /hair|facial_|beard|goatee|stach|brow/i.test( mapName ) ) return 'hairCard';
 	for ( const [ role, re ] of ROLE_RULES ) if ( re.test( name ) ) return role;
 	return 'surface';
 
@@ -203,13 +217,15 @@ function matchCharacter( c, entry, folders ) {
 
 	const r = { status: 'ok', notes: [] };
 	if ( entry.error ) return { status: 'skip', skip: `manifest: ${entry.error}` };
-	const found = findFolder( c, folders );
+	const full = FULL_MODELS[ c ];
+	const found = full ? { folder: ALIASES[ c ] ?? c, how: ALIASES[ c ] ? 'alias' : 'exact' } : findFolder( c, folders );
 	if ( ! found ) return { status: 'skip', skip: 'no library model' };
 	r.library = found.folder;
-	r.file = path.posix.join( found.folder, folders.get( found.folder ) );
+	r.file = full ?? path.posix.join( found.folder, folders.get( found.folder ) );
+	if ( full ) r.notes.push( 'the library folder only has the Lite model: built from the full one' );
 	if ( found.how !== 'exact' ) r.notes.push( `library folder by ${found.how} match: ${found.folder}` );
 
-	const { json } = readGlb( path.join( LIBRARY, r.file ) );
+	const { json } = readGlb( path.resolve( LIBRARY, r.file ) );
 	const over = OVERRIDES[ c ] ?? {};
 	const grooms = entry.grooms.filter( ( g ) => g.visible && ! g.hiddenInGame );
 	const groomKinds = new Set( grooms.map( ( g ) => g.kind ) );
@@ -400,7 +416,7 @@ function matchCharacter( c, entry, folders ) {
 
 function writeReview( c, file, prims ) {
 
-	const { json, bin } = readGlb( path.join( LIBRARY, file ), true );
+	const { json, bin } = readGlb( path.resolve( LIBRARY, file ), true );
 	const dir = path.join( REVIEW, c );
 	fs.mkdirSync( dir, { recursive: true } );
 	for ( const p of prims ) {

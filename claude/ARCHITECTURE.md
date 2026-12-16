@@ -69,7 +69,7 @@ exception is facial strand hair (brows, beards, moustaches), which is alpha blen
 | eye | eye, iris, cornea, sclera | `EyeMaterial` (falls back to a clearcoat material) |
 | mouth | teeth, tongue… | `TeethMaterial` (teeth / mouth atlas; below), else MeshPhysical |
 | skin | skin, head, face, body… | `SkinMaterial` |
-| surface | anything else | `ClothMaterial` (opaque / masked, non-metal; below); metal or transparent: MeshPhysical |
+| surface | anything else | `ClothMaterial` (opaque / masked, non-metal, or an outfit atlas with a metallic map; below); metal or transparent: MeshPhysical |
 
 Skinning has no 4-influence limit (`src/viewer/skinning/MultiInfluenceSkinning.js`): meshes with
 extra glTF joint/weight sets (JOINTS_1.., WEIGHTS_1..) get every set packed into two interleaved
@@ -331,7 +331,7 @@ as a coverage boost, double-sided, dithered alpha (alphaHash, resolved by TRAA),
 ## Cloth (`src/viewer/materials/ClothMaterial.js`)
 
 The library exports bake each outfit into `Cloth1` / `Cloth2` (111 of 120 characters). Each has one
-atlas per map (`*_complete` colour, roughness in G, normal), metallic 0 and emissive = albedo (dropped).
+atlas per map (`*_complete` colour, roughness in G, normal), metallic 0 and emissive = albedo (dropped). Gladiator_F's has a metallic map (B, factor 1): those texels are metal, never fabric.
 Fabric, leather, plastic and buttons share one material, so every texel is classified by its
 roughness (texture G × glTF factor × the Roughness control): rougher than **Fabric above** (default
 0.5, soft over ±0.12) is fabric.

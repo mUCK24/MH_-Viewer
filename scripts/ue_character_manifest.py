@@ -501,6 +501,39 @@ def components_of( bp ):
 	return out
 
 
+def components_from_references( bp_path ):
+
+	"""components_of for a Blueprint whose parent class isn't in the project (its components can't be
+	read): components rebuilt from the groom assets, their <groom>_Binding and the face mesh its package
+	refers to. Component settings (visibility, transform, overrides) are unknown: the defaults."""
+	options = unreal.AssetRegistryDependencyOptions( include_soft_package_references = True, include_hard_package_references = True )
+	out = {}
+	for dep in sorted( str( d ) for d in REGISTRY.get_dependencies( bp_path, options ) or [] ):
+
+		if not dep.startswith( '/Game/' ):
+			continue
+		short = dep.split( '/' )[ -1 ]
+		if '/Grooms/' not in dep and '/Hair/' not in dep and 'facemesh' not in short.lower():
+			continue
+		asset = unreal.load_asset( dep )
+		if isinstance( asset, unreal.GroomAsset ):
+
+			c = unreal.new_object( unreal.GroomComponent )
+			c.set_editor_property( 'groom_asset', asset )
+			binding = unreal.load_asset( dep + '_Binding' )
+			if binding is not None:
+				c.set_editor_property( 'binding_asset', binding )
+			out[ short ] = ( c, 'Face' )
+
+		elif isinstance( asset, unreal.SkeletalMesh ):
+
+			c = unreal.new_object( unreal.SkeletalMeshComponent )
+			c.set_editor_property( 'skeletal_mesh_asset', asset )
+			out[ 'Face' ] = ( c, 'Body' )
+
+	return out
+
+
 def slot_kind( slot ):
 
 	s = slot.lower()
@@ -546,13 +579,18 @@ def groom_material( comp, asset ):
 	return None, False
 
 
-def read_bp( bp_path ):
+def read_bp( bp_path, by_references = False ):
 
 	bp = unreal.load_asset( bp_path )
-	if bp is None:
+	if bp is None and not by_references:
 		return None
-	comps = components_of( bp )
+	comps = components_of( bp ) if bp is not None else {}
+	referenced = by_references and not comps
+	if referenced:
+		comps = components_from_references( bp_path )
 	entry = { 'bp': bp_path, 'components': {}, 'grooms': [], 'materials': [], 'faceSlots': [], 'eyes': {}, 'blink': {}, 'notes': [] }
+	if referenced:
+		entry[ 'notes' ].append( 'components rebuilt from the assets the BP refers to (its parent class does not load in this project)' )
 	# the Unreal project it was read from (AS_MH, or the scratch project over MHbackup): the texture and
 	# groom exports must run there too
 	entry[ 'project' ] = os.path.splitext( os.path.basename( unreal.Paths.get_project_file_path() ) )[ 0 ]
@@ -716,10 +754,25 @@ def blueprints_in( folder ):
 	return path( main ), path( npc ), names
 
 
+# characters whose BP_<C> has an empty Hair component while its _NPC BP wears a scalp groom of their own
+# folder: that groom is taken from the NPC BP's references ({ character: groom asset names }). Pilot_F_2's
+# NPC also has a `Tail` component: the same groom again, under another asset name.
+NPC_HAIR = { 'Pilot_F_2': [ 'Hair_L_HighPonytail' ] }
+
+
+def add_npc_hair( entry, npc_path, wanted ):
+
+	npc = read_bp( npc_path, by_references = True )
+	for g in ( npc or {} ).get( 'grooms', [] ):
+		if g[ 'kind' ] == 'hair' and g[ 'asset' ].split( '/' )[ -1 ] in wanted:
+			entry[ 'grooms' ].append( g )
+			entry[ 'notes' ].append( 'scalp groom %s taken from %s (the main BP has an empty Hair component)' % ( g[ 'asset' ], npc_path ) )
+
+
 def character( root, c ):
 
 	main, npc_path, names = blueprints_in( '%s/%s' % ( root, c ) )
-	entry = read_bp( main or npc_path ) if ( main or npc_path ) else None
+	entry = read_bp( main or npc_path, by_references = not main ) if ( main or npc_path ) else None
 	if entry is None:
 		return { 'error': 'no usable BP in the folder (found: %s)' % ( ', '.join( names ) or 'none' ) }
 	if not main:
@@ -732,6 +785,8 @@ def character( root, c ):
 	if npc_path is None:
 		entry[ 'notes' ].append( 'no NPC BP' )
 		return entry
+	if c in NPC_HAIR:
+		add_npc_hair( entry, npc_path, NPC_HAIR[ c ] )
 	npc = None
 	try:
 		npc = read_bp( npc_path )

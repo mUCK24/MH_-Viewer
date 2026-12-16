@@ -66,7 +66,7 @@ const EYE_MAPS = { Iris_BC: 'T_EyeIrisL_BC', Iris_N: 'T_EyeIrisL_N', Sclera_BC: 
 const match = JSON.parse( fs.readFileSync( MATCH, 'utf8' ) );
 const manifest = JSON.parse( fs.readFileSync( MANIFEST, 'utf8' ) );
 // made by hand from the MHC project: left alone unless the user asks (the plan's constraints)
-const LEAVE_ALONE = [ 'Pia', 'Stephane', 'Chinese_F_V1' ];
+const LEAVE_ALONE = [ 'Pia' ];
 
 const characters = Object.keys( match ).filter( ( c ) => match[ c ].status === 'ok' && ! LEAVE_ALONE.includes( c ) && ( ! ONLY.length || ONLY.includes( c ) ) );
 
@@ -239,7 +239,7 @@ function stripOne( c, report ) {
 	const m = match[ c ];
 	const out = path.join( SOURCE, `${c}_Groom.glb` );
 	fs.mkdirSync( SOURCE, { recursive: true } );
-	const a = [ 'scripts/strip-glb.mjs', path.join( LIBRARY, m.file ), out, '--keep', m.strip.keep.join( ',' ) ];
+	const a = [ 'scripts/strip-glb.mjs', path.resolve( LIBRARY, m.file ), out, '--keep', m.strip.keep.join( ',' ) ];
 	if ( m.strip.dropMaterial.length ) a.push( '--drop-material', m.strip.dropMaterial.join( ',' ) );
 	for ( const [ role, { image } ] of Object.entries( headMaps( c ) ) ) {
 

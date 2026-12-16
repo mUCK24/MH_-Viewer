@@ -157,9 +157,10 @@ node scripts/prepare-grooms.mjs convert --jobs 6          # -> Y:/MH_Build/Hair/
   * Further off: the groom was made on another head and Unreal's binding warps it onto this one,
     which a rigid fit can't redo. It slid the Saudi women's `Hair_1` over their faces, so it is kept
     as authored and flagged. Under a hood or headband these look right (Saudi_Woman 1–3,
-    CineFemale01, CineMale03, MetaMike).
+    MetaMike). CineFemale01 and CineMale03 did not: see "Grooms bound from another head".
   * Nowhere near the head (over 50 mm) when a scale and shift land it within 4 mm: made on a
-    differently sized head (Gladiator_F's `Main_Hair`, ×0.80, 18 cm off): fitted.
+    differently sized head: fitted. First check its binding for a source mesh (Gladiator_F's `Main_Hair`
+    was fitted at ×0.80 this way, and sat wrong until it was bound).
 * **Axis**: with `--align-only` the axis convention is chosen by the as-authored root distance,
   not by the distance after a fit it won't get. That rule had turned Attendant_F2's ponytail round.
 * **One file per layer**: the viewer draws one groom per layer, so several grooms of one kind are
@@ -169,6 +170,55 @@ node scripts/prepare-grooms.mjs convert --jobs 6          # -> Y:/MH_Build/Hair/
 * A head material not called `Head` / `Head.NNN` is passed with `--head-material <regex>`.
 * Timings (Phase 3, 81 BPs, 73 built): export 252 grooms in under 2 min (2.1 GB of `.ucurves`);
   convert 382 s with 6 jobs (Gladiator_F's `Main_Hair` alone takes ~4 min); 251 files, 856 MB.
+
+## Grooms bound from another head (`bind-groom.mjs`)
+
+A GroomBindingAsset with a **Source Skeletal Mesh** moves the groom from that head to the character's
+when Unreal draws it; the groom asset itself still has the source head's shape. Checked in Unreal
+(2026-12-15): CineFemale01's `Hair` (source `Metapipe/Hair/head`) and CineMale03's `Art` (source
+`Face/AWQAAD`), both with 100 interpolation points. CineFemale03's `Bun` has one too (fitted, not redone).
+The normal MetaHuman grooms have none. Gladiator_F's two have one each: `Back_Hair` (source
+`Viking_F_FaceMesh`) and `Main_Hair` (source `Base_FaceMesh`).
+
+```
+UnrealEditor-Cmd.exe … -EnablePlugins=GeometryScripting -script=…/ue_dump_mesh.py -MeshBindings=<binding>:<C> -MeshOut=Y:/MH_Build/heads
+node scripts/bind-groom.mjs <groom.ucurves> <C>_src.tri <C>_dst.tri -o <groom>.bound.ucurves
+```
+
+`bind-groom.mjs` redoes what Unreal draws, which depends on the GroomAsset's **Enable Global Interpolation**:
+
+* **Off** (every bound groom here): each strand is carried *rigidly* by its root triangle, from the source
+  head's shape to this head's. It keeps its length and shape, also when the heads differ in size.
+* **On** (`--global`): an RBF warps the whole groom.
+
+The first version always warped. The roots were right, but the rest was not: Gladiator_F's `Main_Hair` shrank
+to 0.8 with its head (tips 26 mm off, the fringe inside her crown), CineFemale01's tips were 28 mm off. So check
+the result against Unreal, not only the root distance: `Y:/MH_Build/tools/ue_render.sh` renders a character's BP
+headless (`MHBP=… MHTAG=…`, ~7 min, mostly shader compiling; in the viewer use the same camera: fov 35,
+target 0, 1.5, 0.02).
+
+`prepare-grooms.mjs convert` runs it for its `BOUND` table. A character with several bound grooms names
+its meshes `<C>__<groom>_{src,dst}.tri` (the value in `BOUND`).
+
+## Plaits (`groom2hair.mjs --split`)
+
+`Hair_S_Cornrows` has two hair groups: 112,043 short hairs and 8,400 strands that form the plaits,
+27 cm long on average and up to 85 cm, in a tight zigzag. Two things went wrong with them:
+
+* 24 points per strand can't follow the zigzag: every plait strand was off, by up to 22 mm, so the
+  plaits and the bun collapsed into fuzz;
+* the `.ucurves` dump has the imported width (0.021 mm), but the GroomAsset overrides it (Hair Groups >
+  Rendering > Hair Width, 0.1 mm), so they were drawn five times too thin.
+
+```
+(dump with 320 points)
+node scripts/groom2hair.mjs <groom.ucurves> --fit <C>_Groom.glb --align-only --points 16 --split 0.35 --group-widths 0:0.01,1:0.01
+```
+
+`--split <mm>` cuts the strands that `--points` can't follow within that distance into shorter,
+overlapping ones. FactoryWorker_F: 7,857 strands into 135,691 pieces, 24.2 MB (17.2 before).
+`prepare-grooms.mjs` does it for its `PLAITED` table (`list` asks for the 320 points). Chef_F_2, Player_F_3
+and Security_F use the same groom and are still the old way; StudentF_01's `Hair_S_UpdoBraids` is worth a look.
 
 ## What each Blueprint uses (character manifest)
 

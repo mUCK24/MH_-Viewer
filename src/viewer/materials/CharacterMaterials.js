@@ -297,7 +297,9 @@ function buildMaterial( role, src, geometry = null ) {
 
 		default: {
 
-			const looksMetal = ( src.metalness ?? 0 ) > 0.5;
+			// a baked outfit atlas (emissive = base colour) mixes fabric and metal: its metallic map decides per texel
+			const outfitAtlas = src.metalnessMap && sameImage( src.emissiveMap, src.map );
+			const looksMetal = ( src.metalness ?? 0 ) > 0.5 && ! outfitAtlas;
 			// clothing (opaque / alpha-tested, non-metal): per-texel fabric vs hard-part shading
 			if ( ! looksMetal && ! src.transparent ) {
 

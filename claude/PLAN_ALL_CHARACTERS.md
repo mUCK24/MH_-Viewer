@@ -45,7 +45,8 @@ and `claude/NOTES.md` first: every tool this plan uses is described there.
   `Hair/*_<C>.hair`). Their eye and teeth textures are still the MH2Web bakes, only
   CineMale02 has no lash cards, and only textures ≥ 2048² are KTX2: they must be redone to this
   plan too (their clothing textures stay as they are, compressed).
-* Older: `Pia`, `Stephane`, `Chinese_F_V1` (from the MHC project; leave them alone unless asked).
+* Older: `Pia`, `Stephane`, `Chinese_F_V1` (from the MHC project; leave them alone unless asked:
+  Stephane and Chinese_F_V1 have `_Groom` versions since 2026-12-16).
 * Geometry source: the MH2Web library `O:\Projects\MH2Web\viewer\public\<Folder>\<Folder>.glb`
   (144 entries, ~125 models; it is the dev server's `CHARACTER_LIBRARY`). Folder names differ from
   AS_MH in places (AS_MH `Kioko` = MH2Web `Kiko`; `Ettore` / `Ettorre` both exist, …).
@@ -459,7 +460,7 @@ node scripts/prepare-pack.mjs check            # the acceptance test: every imag
 **Timings and sizes**
 
 * `ktx2-maps`: 370 maps in 146 s. They go from 29.5 to 102 MB on disk: a `.ktx2` is ~3× its JPEG, but it stays compressed on the GPU and carries its mipmaps.
-  * Pia, Stephane and Chinese_F_V1 are skipped. They keep their images, and builds keep those images too.
+  * Pia, Stephane and Chinese_F_V1 were skipped (since 2026-12-16 only Pia). They keep their images, and builds keep those images too.
 * `ktx2`: 73 GLBs in 47 min, 4 jobs, ~2–3.5 min each. The 4096² head normal map (UASTC) takes ~1 min of that.
   * On disk: 3.8 GB in `Source` → 2.7 GB in `KTX2`.
   * The match file's `dropImages` (88 GLB teeth images) are removed: the common set replaces them.
@@ -539,7 +540,7 @@ The user chose Phases 0–4 for 44 of them, built from a scratch project.
   * Police_F → Police2_F
   * Sales_Women → Sales_F
 * Not built:
-  * Scientist_F: MHbackup has only Face/Baked, no BP.
+  * Scientist_F: MHbackup has only Face/Baked, no BP (built later from another project, "The last six").
   * Pia, Stephane and Chinese_F_V1: left alone, as before.
 
 **The scratch project**
@@ -665,6 +666,32 @@ and roughness 0.52, from the Pia Head session (`c2f5ee3`). That made every outfi
 It now has Testing.json's tuning: brightness 1.09, saturation 1, roughness 0.77. All 114 published
 GLBs were repacked, since a pack carries the look.
 
+## Neck seam: shading (African_F01 / F02, 2026-12-16)
+
+The seam was still visible on both after the colour match above. In the three.js view it nearly vanished, so it
+was the Lit shading: the body shares the outfit's material, so shoulders and arms were drawn as cloth (brightness
+x1.09, weak highlights, no scattering) beside a head drawn as skin. Second cause: ETC1S stores colours in coarse
+steps, which turned dark skin into red and brown blocks.
+
+`scripts/split-body-skin.mjs --only A,B`, on the Source GLB after `match-body-skin.mjs`, before
+`prepare-pack.mjs ktx2` (its header has the details):
+
+* the body's skin triangles get their own material, `BodySkin`, which the viewer's name rules shade as skin.
+  Triangles painted with fabric stay cloth;
+* tint and brightness are smoothed over the body and meet the head's at the seam, as do roughness and specular;
+  the seam vertices share one normal (they differed by up to 11 degrees);
+* the body's colour map is encoded as UASTC (`extras.fine`, read by `ktx2-textures.mjs`).
+
+Colour beside the seam, head against body: within 3 of 255 all round (African_F02's was up to 8 off).
+File sizes: 39.1 and 39.8 MB. Viewer: `bindMouthCavity` now takes the skin mesh with morph targets as the head,
+because the body has more vertices.
+
+Left: very close up, African_F02's strip of chest under the seam is smoother than the skin above it (the body's
+maps have less pore detail). Not done: the other characters with bare necks (Viking, Fitness, Indian_F_2, Player_F,
+Player_F_2, Player_F_3) still draw their body as cloth.
+
+Originals: `Y:/MH_Build/Source/before-split/`, `Y:/MH_Build/published-before-neck-split/`.
+
 ## Fix: head roughness / specular maps (2026-12-14)
 
 **Bug.** `prepare-maps.mjs convert` resized the 8K `T_Head_SRMF` with sharp, which resamples
@@ -686,3 +713,170 @@ nothing else in the files changes (checked on Male_Nurse: same JSON but the imag
 | `prepare-pack.mjs check` | 2 s | 114 of 114 pass, 5489 MB |
 
 Skin G average +0.018 (median), R +0.018. Kioko 47.3 MB, Realestate 60.4 MB, Formal_OW_F3 44.0 MB published.
+
+## Borrowed hair, and Saudi_Woman_2's turned round (2026-12-15)
+
+**No scalp hair.** Busdriver_F, Indian_F_2, Nurse_F and Paramedic_F have an empty Hair component in
+their BP, and their cards had been removed (`REMOVE_WITHOUT_GROOM`). Their library cards are the same
+mesh (triangles and UVs) as characters that do have the groom, so the hairstyle is known:
+
+| Character | Groom | From (closest head) | Roots moved |
+| --- | --- | --- | --- |
+| Busdriver_F | `Hair_M_BobStraight` | Concierge_F | 3.4 mm |
+| Indian_F_2 | `Hair_S_LowPonytail` | Indian_F_1 | 3.5 mm |
+| Nurse_F | `Hair_S_LowPonytail` | Deliverydriver_F | 3.6 mm |
+| Paramedic_F | `Hair_S_LowPonytail` | Doctor_F | 1.2 mm |
+
+* `scripts/transfer-groom.mjs` moves a groom to another MetaHuman head (2 s); `prepare-grooms.mjs convert`
+  runs it for its `BORROWED` table. Convert the donors first when using `--only`.
+* Checked against real grooms: School_OfficerF's ponytail moved to Indian_F_1 is 0.2 mm (root), 1.3 mm
+  (middle) and 0.8 mm (tip) from Indian_F_1's own (medians). The bob, Concierge_F to StudentF_03 (heads
+  12 mm apart): 0.4, 8.8 and 2.2 mm. On Busdriver_F it lies as close to her cards as real grooms to theirs.
+* Formal_F3's cards are `Hair_M_BobStraight` too (done later that day, see below). Player_F_2's match no character with a groom.
+
+**Turned round.** Saudi_Woman_2's `Hair_1` was on backwards (parting through the back of the scarf, bald
+forehead): off the head, two facings scored 14.7 and 15.1 mm and `groom2hair.mjs` took the wrong one. An
+Unreal dump now keeps the MetaHuman facing unless another is twice as close. Of the 69 scalp grooms with
+cards to compare with, hers was the only one turned.
+
+The five published GLBs got the `.hair` file put in directly (no repack; the rest is byte for byte the
+same). The old ones are in `Y:/MH_Build/published.before-hair`. 114 of 114 pass the check, 5549 MB.
+
+## Three more characters, bound hair, necks (2026-12-15)
+
+117 of 117 published characters pass the check (5710 MB).
+
+**New: FactoryWorker_F, FactoryWorker_M, Nurse_F_V2.** They only have an `_NPC` BP, which doesn't load.
+`ue_character_manifest.py` now rebuilds the grooms and face mesh from the package's references
+(`components_from_references`); groom visibility can't be read that way and is assumed on. FactoryWorker_M
+has no scalp groom in Unreal (beard, moustache, brows, lashes only; bald under the helmet).
+KTX2 107 s for the three. Their look is copied from the published Nurse_F, not `Settings/Default.json`
+(`prepare-pack.mjs pack` takes that one, and it no longer matches the published look: skin `albedoGain`
+0.5 against 1).
+
+**Hair.** CineFemale01 and CineMale03: bound as in Unreal (GROOM_PIPELINE.md, "Grooms bound from another
+head"). Formal_F3: the bob from Formal_OW_F1 (`BORROWED`), roots moved 2 mm.
+
+**Necks.**
+
+| Character | Fault | Fix |
+| --- | --- | --- |
+| Concierge_F, Chef_F_1, Chef_F_2 | neck skin through the collar | hidden skin removed, the rest tucked up to 5 mm |
+| Attendant_F01 | neck skin through the collar, up to 6 mm | same, tucked up to 9 mm, fading out up the neck |
+| Fitness | head and body mesh both draw the same strip of shoulder: z-fighting patches | each triangle kept in one mesh, the join under the straps |
+| Nurse_F | neck painted darker and yellower than the face, in her own head map | `scripts/match-neck-tone.mjs` (her `Source/` and `KTX2/` too) |
+
+No other published character has Fitness's doubled skin (5 of the 114 couldn't be read by the check:
+Firefighter_F_2, Firefighter_M_2, MetaMike, NNP_CH2, PNN_CH1).
+
+**The geometry fixes are only in the published GLBs**, not in `Source/` or `KTX2/`: a repack of
+Concierge_F, Chef_F_1, Chef_F_2, Attendant_F01 or Fitness loses them. The tools are in
+`Y:/MH_Build/tools` (`skin.mjs`, `lapfix.mjs`).
+
+Old files: `Y:/MH_Build/published.before-neck`, `Y:/MH_Build/published.before-hair-neck`,
+`Y:/Web_MH_backup_ktx2`, `Y:/Web_MH_backup_hair-neck`.
+
+## Gladiator's metal and hair, Factory Worker's plaits (2026-12-15)
+
+117 of 117 pass the check (5721 MB). Old files: `Y:/MH_Build/published.before-metal-plaits`.
+
+* **Gladiator_F, armour.** The library's outfit maps never had metal (factor 0), and `ClothMaterial` forced
+  it to 0. Unreal's material takes metallic from the B of each `T_*_ORM`. It is baked into the GLB's own
+  atlases by nearest point on `SK_Gladiator_02` (the meshes match exactly), with the sharper roughness, at
+  2048² (512² before). The library's base colour is a lit bake, 0.6 of Unreal's on metal: metal texels get
+  Unreal's colour back, times the baked shading. The crown's disc is all metal (Unreal's map has stray
+  diamond-shaped patches of metal on it). Tools: `Y:/MH_Build/tools/gladiator-metal`, `swapimg.mjs`.
+  Only in the published GLB: a repack from `Source/` loses it.
+* **Gladiator_F, hair.** Bound as in Unreal (GROOM_PIPELINE.md); redone on 2026-12-16, below.
+* **FactoryWorker_F, hair.** Plaits (GROOM_PIPELINE.md, "Plaits").
+* **FactoryWorker_M.** Nothing found: roots on the skin, beard follows the jaw, helmet, goggles and
+  earmuffs weighted to the head bone only. Unchanged.
+
+## Bound hair, second pass (2026-12-16)
+
+Gladiator_F, CineFemale01 and CineMale03: strands carried rigidly instead of warped (GROOM_PIPELINE.md,
+"Grooms bound from another head"), compared with Unreal renders of Gladiator_F and CineFemale01. CineMale03
+changes by under 2 mm. Old files: `Y:/MH_Build/published.before-rigid-binding`. Gladiator_F's crown is modelled
+slightly off centre (2–5 mm inside the skin on her left, hidden by the hair; its tip shows at the back), as in Unreal.
+
+MetaMike (`Main1`, `MIke_Brows_01`) and CineFemale03 (`Bun`) have source meshes too and are not bound yet.
+
+The dev server now reads the character library on every page load; before, characters added while it ran were
+missing until a restart.
+
+## The last six (2026-12-16)
+
+Chinese_F_V1, Pilot_F_2, Sales_Man (library folder `Sales_M`), School_OfficerM, Scientist_F, Stephane.
+Why they had been skipped, and where they come from:
+
+| Character | Skipped because | Unreal source | Model |
+| --- | --- | --- | --- |
+| Stephane, Chinese_F_V1 | `LEAVE_ALONE` (now only Pia) | AS_MH | library |
+| Pilot_F_2, Sales_Man, School_OfficerM | the library folder only has `*_Lite.glb` | MHbackup | full model in `O:/Downloads/Web_MH` (`FULL_MODELS` in match-character.mjs: 242–251 face morphs, Lite 94–103) |
+| Scientist_F | MHbackup has no BP of her | `O:/Convai/UE_Projects/Said_UE56_Current` | library |
+
+The four that aren't in AS_MH are junctions in `Y:/MH_Build/MHB_Project/Content/Metahumans`, like the others.
+No binding has a source mesh. All 22 grooms sit as authored (median root distance 0–0.2 mm).
+
+* **Pilot_F_2, hair.** `BP_Pilot_F2` has an empty Hair component; `BP_PilotF2_NPC` wears `Hair_L_HighPonytail`
+  (`NPC_HAIR` in ue_character_manifest.py). It wears it twice: `Hair`, and `Tail`, the same groom pinned to
+  the head bone 4.2 cm lower and 1.3 cm further back, so that the ponytail hangs out under the hat. Built as
+  one: the first one's scalp hair, and the ponytail at the second one's height, 2 cm further forward (its
+  base sits in the hair; at Unreal's depth, without the second scalp, it floated 1 cm behind it) (`MOVED` in prepare-grooms.mjs,
+  `groom2hair.mjs --move-group`). The library's cards have no ponytail at all.
+  The NPC BP doesn't load (missing parent class): the offset was read from the .uasset's own property tags.
+* Look: copied from the published characters, not `Settings/Default.json` (as on 2026-12-15).
+
+* **Hands.** The head is the BP's map, up to 4x brighter than the library's; the hands are in the library's
+  outfit atlas, coloured for the library's head. `match-body-skin.mjs` found the body only by its seam with
+  the head, so where a collar covers the neck the hands stayed dark. It now falls back to the hands ("covered
+  neck" in its header). These six: hand over face 2.2–4.1x apart before, 0.95–1.12 after.
+  **The characters published before have the same fault and weren't changed** (measure:
+  `Y:/MH_Build/tools/handtone.mjs`, run from the repo root; face over hand, 1 = equal).
+
+| Character | File | Strands (hair) |
+| --- | --- | --- |
+| Chinese_F_V1 | 50.4 MB | 89,680 |
+| Pilot_F_2 | 51.0 MB | 99,493 |
+| Sales_Man | 66.6 MB (4K outfit maps) | 63,085 |
+| School_OfficerM | 44.5 MB | 24,845 |
+| Scientist_F | 46.4 MB | 84,913 |
+| Stephane | 57.3 MB | 64,445 |
+
+Time: Unreal manifest 1.9 min, 32 maps 1 min, 22 grooms about 1 min, hair 17 s, KTX2 4.2 min. 123 of 123 pass the check (6037 MB).
+
+## Gladiator_M and Female_Doctor (2026-12-16)
+
+Both from MHbackup (Unreal folders `GLADIATOR`, `Female_Doctor`; junctions as above), on the full models in
+`O:/Downloads/Web_MH` (`FULL_MODELS`). Built in `Y:/MH_Build/two` with its own manifest and match file; the
+manifest entry `GLADIATOR` is renamed `Gladiator_M`. No binding has a source mesh.
+
+* **Gladiator_M, hair.** Authored 2.2-3.3 mm off the model's head, so fitted to it (moves 3-4.3 mm). His BP has
+  no lash groom: `Eyelashes_S_Sparse` is borrowed from Security_M (`transfer-groom.mjs`).
+* **Gladiator_M, outfit.** The model's atlases are dark lit bakes (about a quarter of Unreal's colour, metal/rough
+  at 512). The UVs are Unreal's, so `two/outfit.py` takes `T_outfit` / `T_male_body` BC and ORM (2048) and keeps
+  the bake only as soft shading. Don't run `match-body-skin.mjs` on him: it takes the leather gloves for hands.
+* **Female_Doctor, skin.** Hands by `match-body-skin.mjs` (x3.3-3.7); the ankles are in the trousers' atlas, which
+  it doesn't touch: same gain in `two/outfit.py`.
+
+| Character | File | Strands (hair) |
+| --- | --- | --- |
+| Gladiator_M | 47.4 MB | 46,900 |
+| Female_Doctor | 50.6 MB | 112,880 |
+
+## FormalWomen1 and Jesse (2026-12-16)
+
+On the full models the user supplied (`Y:/MH_Build/three/models`, `FULL_MODELS`), not the Lite ones. FormalWomen1's
+Blueprint is in AS_MH, Jesse's in MHbackup (both junctions in MHB_Project). Built in `Y:/MH_Build/three`. No binding has
+a source mesh; all 8 grooms sit as authored (0-0.1 mm).
+
+* **Jesse, moustache.** His cards' material is `Stach`: match-character.mjs took it for cloth; it now matches `stach`.
+* **Jesse, trousers.** No metallicFactor over a roughness image with a white blue channel, so solid metal in the viewer:
+  factor set to 0 (`three/nonmetal.py`).
+* **Ankles.** In the top's atlas but not joined to the hands, so `match-body-skin.mjs` leaves them 7-10x too dark:
+  brought to the hands' tone by `three/ankles.py` (run it after match-body-skin).
+
+| Character | File | Strands (hair) |
+| --- | --- | --- |
+| FormalWomen1 | 52.0 MB | 112,880 |
+| Jesse | 59.7 MB | 111,789 |

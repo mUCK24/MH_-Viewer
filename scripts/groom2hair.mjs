@@ -29,6 +29,13 @@
  *   --width-scale <k>     multiply strand widths
  *   --default-width <m>   width when the input has none (default 0.00008 m = 80 µm)
  *   --max-strands <n>     uniform decimation
+ *   --split <mm>          keep the shape of strands that --points can't follow within this distance (the
+ *                         plaits of cornrows: up to 85 cm of tight zigzag, which 24 points flatten by
+ *                         up to 22 mm): they are stored as several shorter, overlapping strands. Dump the
+ *                         groom with enough points (the input's count is what they are cut from)
+ *   --group-widths <id>:<cm>,…  (.ucurves) the width of a hair group's strands, where the GroomAsset
+ *                         overrides it (Hair Groups > Rendering > Hair Width): the dump has the imported one
+ *   --move-group <id>:<x>,<y>,<z>  (.ucurves) shifts a hair group's strands (cm, Unreal axes: +Y front, +Z up)
  *   --head-material <re>  with --fit: the head's material name, a regular expression (default ^head(\.\d+)?$;
  *                         e.g. FACE_Unreal on exports whose head material isn't called Head)
  */
@@ -59,6 +66,13 @@ function parseArgs( argv ) {
 		else if ( a === '--width-scale' ) opts.widthScale = parseFloat( next() );
 		else if ( a === '--default-width' ) opts.defaultWidth = parseFloat( next() );
 		else if ( a === '--max-strands' ) opts.maxStrands = parseInt( next() );
+		else if ( a === '--split' ) opts.split = parseFloat( next() );
+		else if ( a === '--move-group' ) {
+
+			const [ id, by ] = next().split( ':' );
+			opts.moveGroup = { id: Number( id ), by: by.split( ',' ).map( Number ) };
+
+		} else if ( a === '--group-widths' ) opts.groupWidths = new Map( next().split( ',' ).map( ( x ) => x.split( ':' ).map( Number ) ) );
 		else if ( a === '--head-material' ) opts.headMaterial = new RegExp( next(), 'i' );
 		else rest.push( a );
 
@@ -70,10 +84,11 @@ function parseArgs( argv ) {
 }
 
 const UNIT_SCALE = { m: 1, cm: 0.01, mm: 0.001 };
+const METAHUMAN_AXIS = 2; // axisCandidates of a left-handed, Z-up source: MetaHumans face +Y in Unreal
 
 // ---- readers: each returns { strands: Float32Array[] (file units), widths: number[]|null, units, up, handed }
 
-function readUCurves( file ) {
+function readUCurves( file, groupWidths = new Map(), moveGroup = null ) {
 
 	const b = fs.readFileSync( file );
 	if ( b.toString( 'ascii', 0, 8 ) !== 'UCURVES1' ) throw new Error( `${file}: not a UCURVES1 dump` );
@@ -81,14 +96,17 @@ function readUCurves( file ) {
 	const f32 = ( off, count ) => new Float32Array( b.buffer.slice( b.byteOffset + off, b.byteOffset + off + count * 4 ) );
 	const pos = f32( 20, n * P * 3 );
 	const w = f32( 20 + n * P * 12, n * P );
+	const group = ( s ) => b.readInt32LE( 20 + n * P * 16 + s * 4 );
 	const strands = [], widths = [];
 	for ( let s = 0; s < n; s ++ ) {
 
-		strands.push( pos.subarray( s * P * 3, ( s + 1 ) * P * 3 ) );
+		const strand = pos.subarray( s * P * 3, ( s + 1 ) * P * 3 );
+		if ( moveGroup?.id === group( s ) ) for ( let i = 0; i < strand.length; i ++ ) strand[ i ] += moveGroup.by[ i % 3 ];
+		strands.push( strand );
 		// root width (MetaHuman grooms taper towards the tip; the runtime re-applies a taper)
 		let rw = 0;
 		for ( let i = 0; i < Math.min( 3, P ); i ++ ) rw = Math.max( rw, w[ s * P + i ] );
-		widths.push( rw );
+		widths.push( groupWidths.get( group( s ) ) ?? rw );
 
 	}
 
@@ -491,6 +509,91 @@ function fitToScalp( head, mpu ) {
 
 }
 
+/**
+ * Cuts the strands that `points` points can't follow within `tolerance` (m) into pieces that they can,
+ * and resamples the rest. The viewer thins a strand towards its tip, so each piece runs on under the
+ * next one's root; where the cuts fall is random per strand, so they don't line up across a plait.
+ */
+function splitStrands( groom, tolerance ) {
+
+	const OVERLAP = 0.35, MAX_PIECES = 64; // of a piece's length; per strand
+	const { points } = groom;
+	const strands = [], widths = [], rootUVs = groom.rootUVs ? [] : null;
+	let seed = 1, cut = 0;
+	const random = () => ( seed = ( seed * 16807 ) % 2147483647 ) / 2147483647;
+
+	// the stretch from..to (0..1 of the length) of a strand whose points are evenly spaced
+	const stretch = ( s, from, to ) => {
+
+		const last = s.length / 3 - 1, a = from * last, b = Math.min( 1, to ) * last, out = [];
+		const at = ( x ) => {
+
+			const i = Math.min( last - 1, Math.floor( x ) ), f = x - i;
+			for ( let c = 0; c < 3; c ++ ) out.push( s[ i * 3 + c ] * ( 1 - f ) + s[ i * 3 + 3 + c ] * f );
+
+		};
+
+		at( a );
+		for ( let i = Math.floor( a ) + 1; i < b; i ++ ) at( i );
+		at( b );
+		return Float32Array.from( out );
+
+	};
+
+	// the furthest any point of `s` is from its resampled version
+	const deviation = ( s, r ) => {
+
+		let worst = 0;
+		for ( let i = 0; i < s.length; i += 3 ) {
+
+			let best = Infinity;
+			const k = i / ( s.length - 3 ) * ( points - 1 );
+			for ( let j = Math.max( 0, Math.floor( k ) - 1 ); j <= Math.min( points - 2, Math.floor( k ) + 1 ); j ++ ) {
+
+				const d = [ 0, 1, 2 ].map( ( c ) => r[ j * 3 + 3 + c ] - r[ j * 3 + c ] );
+				const p = [ 0, 1, 2 ].map( ( c ) => s[ i + c ] - r[ j * 3 + c ] );
+				const t = Math.min( 1, Math.max( 0, ( p[ 0 ] * d[ 0 ] + p[ 1 ] * d[ 1 ] + p[ 2 ] * d[ 2 ] ) / Math.max( d[ 0 ] ** 2 + d[ 1 ] ** 2 + d[ 2 ] ** 2, 1e-18 ) ) );
+				best = Math.min( best, Math.hypot( p[ 0 ] - d[ 0 ] * t, p[ 1 ] - d[ 1 ] * t, p[ 2 ] - d[ 2 ] * t ) );
+
+			}
+
+			worst = Math.max( worst, best );
+
+		}
+
+		return worst;
+
+	};
+
+	groom.strands.forEach( ( s, si ) => {
+
+		let pieces;
+		for ( let n = 1; n <= MAX_PIECES; n = Math.ceil( n * 1.2 ) ) {
+
+			const phase = 0.25 + random() * 0.5, starts = [ 0 ];
+			for ( let i = 0; i < n && n > 1; i ++ ) starts.push( ( i + phase ) / n );
+			const raw = starts.map( ( a, i ) => stretch( s, a, ( starts[ i + 1 ] ?? 1 ) + ( i < starts.length - 1 ? OVERLAP / n : 0 ) ) );
+			pieces = raw.map( ( r ) => resample( r, points ) );
+			if ( raw.every( ( r, i ) => deviation( r, pieces[ i ] ) <= tolerance ) ) break;
+
+		}
+
+		if ( pieces.length > 1 ) cut ++;
+		for ( const p of pieces ) {
+
+			strands.push( p );
+			widths.push( groom.widths[ si ] );
+			rootUVs?.push( groom.rootUVs[ si ] );
+
+		}
+
+	} );
+
+	console.log( `split: ${cut} of ${groom.strands.length} strands cut into ${strands.length - groom.strands.length + cut} pieces, within ${( tolerance * 1000 ).toFixed( 2 )} mm` );
+	Object.assign( groom, { strands, widths, rootUVs } );
+
+}
+
 /** Closest point on triangle abc to p, with its barycentric coordinates. */
 function closestOnTriangle( p, a, b, c ) {
 
@@ -548,7 +651,7 @@ function main() {
 
 	const ext = path.extname( opts.input ).toLowerCase();
 	const src = ext === '.abc' ? readAlembic( opts.input )
-		: ext === '.ucurves' ? readUCurves( opts.input )
+		: ext === '.ucurves' ? readUCurves( opts.input, opts.groupWidths, opts.moveGroup )
 			: ext === '.ply' ? readPLY( opts.input )
 				: readJSON( opts.input );
 
@@ -569,8 +672,8 @@ function main() {
 	const up = opts.up ?? src.up;
 	console.log( `${strands.length} strands, units ${units} (${mpu} m/unit), ${up.toUpperCase()} up, ${src.handed}-handed` );
 
-	// resample to a fixed point count, convert to meters
-	const P = opts.points;
+	// resample to a fixed point count, convert to meters (--split: at the input's count until the end)
+	const P = opts.split ? strands.reduce( ( m, s ) => Math.max( m, s.length / 3 ), opts.points ) : opts.points;
 	const resampled = strands.map( ( s ) => {
 
 		const r = resample( s, P );
@@ -590,6 +693,7 @@ function main() {
 		head = readHeadMesh( opts.fit, opts.headMaterial );
 		scalp = fitToScalp( head, unitScaleFromHeight( modelHeight( opts.fit ) ) );
 		const stride = Math.max( 1, Math.floor( resampled.length / 3000 ) );
+		let metahuman = null;
 		candidates.forEach( ( map, ci ) => {
 
 			const roots = [];
@@ -603,8 +707,13 @@ function main() {
 			console.log( `  axis candidate ${ci}: scale ${r.s.toFixed( 3 )}, mean root distance ${( r.err * 1000 ).toFixed( 1 )} mm (as authored ${( r.asIs * 1000 ).toFixed( 1 )} mm)` );
 			const better = opts.alignOnly ? r.asIs < fit?.asIs : r.err < fit?.err;
 			if ( ! fit || better ) fit = { ...r, map };
+			if ( ci === METAHUMAN_AXIS ) metahuman = { ...r, map };
 
 		} );
+
+		// an Unreal dump faces the way MetaHumans do, unless another convention is clearly better: on a
+		// groom that sits off the head they differ by noise (it put Saudi_Woman_2's hair on backwards)
+		if ( ext === '.ucurves' && ( opts.alignOnly ? metahuman.asIs < fit.asIs * 2 : metahuman.err < fit.err * 2 ) ) fit = metahuman;
 
 		axis = fit.map;
 		if ( opts.alignOnly ) {
@@ -696,7 +805,9 @@ function main() {
 
 	const out = opts.out ?? path.join( 'Hair', path.basename( opts.input ).replace( /\.\w+$/, '' ) + '.hair' );
 	fs.mkdirSync( path.dirname( out ), { recursive: true } );
-	const info = writeHair( out, { strands: resampled, widths, rootUVs, points: P, target } );
+	const groom = { strands: resampled, widths, rootUVs, points: opts.points, target };
+	if ( opts.split ) splitStrands( groom, opts.split / 1000 );
+	const info = writeHair( out, groom );
 	console.log( `wrote ${out}: ${info.count} strands x ${info.points} points, ${( info.bytes / 1048576 ).toFixed( 1 )} MB, max width ${( info.maxWidth * 1e6 ).toFixed( 0 )} µm, target "${target || 'any'}"` );
 
 }

@@ -13,8 +13,7 @@
  * linear, the rest (blink CM1 delta, blink mask, teeth SRM) → UASTC linear at full size (CM1 is a delta
  * around 0.5, which ETC1S would shift). The viewer prefers a map's .ktx2 to its image (HeadMaps.js
  * ktx2Last), builds ship only the .ktx2 (vite.config.js), and pack-character.mjs packs the .ktx2.
- * Skips a map whose .ktx2 is newer than its image (--force redoes it), and the characters left as they
- * were (Pia, Stephane, Chinese_F_V1).
+ * Skips a map whose .ktx2 is newer than its image (--force redoes it), and Pia, left as she was.
  */
 import fs from 'fs';
 import path from 'path';
@@ -28,7 +27,7 @@ const ONLY = option( '--only', '' ).split( ',' ).filter( Boolean );
 const JOBS = parseInt( option( '--jobs', '4' ) );
 const FORCE = args.includes( '--force' );
 const KTX = findKtx( option( '--ktx', null ) );
-const LEAVE_ALONE = [ 'Pia', 'Stephane', 'Chinese_F_V1' ];
+const LEAVE_ALONE = [ 'Pia' ];
 
 const FOLDERS = [ 'Eyes', 'Face', 'Teeth' ];
 const IMAGE = /\.(png|jpe?g|webp)$/i;

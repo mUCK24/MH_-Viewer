@@ -5654,12 +5654,295 @@
   ]
  },
  "FactoryWorker_F": {
-  "status": "skip",
-  "skip": "manifest: /Game/Metahumans/FactoryWorker_F/BP_FactoryWorker_F_NPC has no readable components (its parent class does not load in this project)"
+  "status": "ok",
+  "notes": [],
+  "library": "FactoryWorker_F",
+  "file": "FactoryWorker_F/FactoryWorker_F.glb",
+  "head": {
+   "node": "Head_MH",
+   "material": "Head.001"
+  },
+  "primitives": [
+   {
+    "node": "cloth",
+    "mesh": "Mesh.004",
+    "material": "Cloth1",
+    "alpha": "OPAQUE",
+    "baseColor": "FactoryWorker_F_Cloth1_complete",
+    "role": "cloth"
+   },
+   {
+    "node": "cloth",
+    "mesh": "Mesh.004",
+    "material": "Cloth2",
+    "alpha": "OPAQUE",
+    "baseColor": "FactoryWorker_F_Cloth2_complete",
+    "role": "cloth"
+   },
+   {
+    "node": "cloth",
+    "mesh": "Mesh.004",
+    "material": "Material",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "cloth"
+   },
+   {
+    "node": "HairBlind",
+    "mesh": "Mesh.006",
+    "material": "Blind.002",
+    "alpha": "BLEND",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "HairClip",
+    "mesh": "Mesh.005",
+    "material": "Blind_Clip",
+    "alpha": "MASK",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Head.001",
+    "alpha": "OPAQUE",
+    "baseColor": "FactoryWorker_F_Headbaked_fixed",
+    "role": "head"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Teeth.002",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Teeth",
+    "role": "teeth"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyes.001",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Eye_C",
+    "role": "eyes"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyeocclusion.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyeocclusion_C",
+    "role": "eyeOcclusion"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Lashes.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyelashes_L_SlightCurl_Coverage",
+    "role": "lashes",
+    "cardKind": "lashes"
+   }
+  ],
+  "strip": {
+   "keep": [
+    "cloth",
+    "Head_MH"
+   ],
+   "dropMaterial": [
+    "Lashes.001"
+   ],
+   "images": {
+    "FactoryWorker_F_Headbaked_fixed": {
+     "role": "baseColor",
+     "ue": "/Game/Metahumans/FactoryWorker_F/Face/Baked/T_Head_BC"
+    },
+    "FactoryWorker_F_Headbaked_normal": {
+     "role": "normal",
+     "ue": "/Game/Metahumans/FactoryWorker_F/Face/Baked/T_Head_N"
+    },
+    "FactoryWorker_F_Headbaked_roughness": {
+     "role": "srmf",
+     "ue": "/Game/Metahumans/FactoryWorker_F/Face/Baked/T_Head_SRMF"
+    }
+   },
+   "addTexture": [],
+   "dropImages": [
+    "T_Teeth"
+   ]
+  },
+  "removed": {
+   "nodes": [
+    "HairBlind",
+    "HairClip"
+   ],
+   "materials": [
+    "Lashes.001"
+   ]
+  },
+  "grooms": [
+   {
+    "asset": "/Game/Metahumans/FactoryWorker_F/Grooms/Eyebrows_M_Full",
+    "kind": "brows",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/FactoryWorker_F/Grooms/Eyelashes_S_Fine",
+    "kind": "lashes",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/FactoryWorker_F/Grooms/Hair_S_Cornrows",
+    "kind": "hair",
+    "points": 24
+   }
+  ]
  },
  "FactoryWorker_M": {
-  "status": "skip",
-  "skip": "manifest: /Game/Metahumans/FactoryWorker_M/BP_FactoryWorker_M_NPC has no readable components (its parent class does not load in this project)"
+  "status": "ok",
+  "notes": [
+   "BP has a beard groom, the GLB no beard cards (painted or absent in the export)",
+   "BP has a mustache groom, the GLB no mustache cards (painted or absent in the export)"
+  ],
+  "library": "FactoryWorker_M",
+  "file": "FactoryWorker_M/FactoryWorker_M.glb",
+  "head": {
+   "node": "Head_MH",
+   "material": "Head.001"
+  },
+  "primitives": [
+   {
+    "node": "cloth",
+    "mesh": "Mesh.004",
+    "material": "Cloth2",
+    "alpha": "OPAQUE",
+    "baseColor": "FactoryWorker_M_Cloth2_complete",
+    "role": "cloth"
+   },
+   {
+    "node": "cloth",
+    "mesh": "Mesh.004",
+    "material": "Cloth1",
+    "alpha": "OPAQUE",
+    "baseColor": "FactoryWorker_M_Cloth1_complete",
+    "role": "cloth"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Head.001",
+    "alpha": "OPAQUE",
+    "baseColor": "FactoryWorker_M_Headbaked_fixed_emission",
+    "role": "head"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Teeth.002",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Teeth",
+    "role": "teeth"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyes.001",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Eye_C",
+    "role": "eyes"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyeocclusion.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyeocclusion_C",
+    "role": "eyeOcclusion"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Lashes.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyelashes_L_SlightCurl_Coverage",
+    "role": "lashes",
+    "cardKind": "lashes"
+   }
+  ],
+  "strip": {
+   "keep": [
+    "cloth",
+    "Head_MH"
+   ],
+   "dropMaterial": [
+    "Lashes.001"
+   ],
+   "images": {
+    "FactoryWorker_M_Headbaked_fixed_emission": {
+     "role": "baseColor",
+     "ue": "/Game/Metahumans/FactoryWorker_M/Face/Baked/T_Head_BC"
+    },
+    "FactoryWorker_M_Headbaked_fixed_normal": {
+     "role": "normal",
+     "ue": "/Game/Metahumans/FactoryWorker_M/Face/Baked/T_Head_N"
+    },
+    "FactoryWorker_M_Headbaked_roughness": {
+     "role": "srmf",
+     "ue": "/Game/Metahumans/FactoryWorker_M/Face/Baked/T_Head_SRMF"
+    }
+   },
+   "addTexture": [],
+   "dropImages": [
+    "T_Teeth"
+   ]
+  },
+  "removed": {
+   "nodes": [],
+   "materials": [
+    "Lashes.001"
+   ]
+  },
+  "grooms": [
+   {
+    "asset": "/Game/Metahumans/FactoryWorker_M/Grooms/Beard_S_Uneven",
+    "kind": "beard",
+    "points": 16
+   },
+   {
+    "asset": "/Game/Metahumans/FactoryWorker_M/Grooms/Eyebrows_M_Messy",
+    "kind": "brows",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/FactoryWorker_M/Grooms/Eyelashes_S_Sparse",
+    "kind": "lashes",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/FactoryWorker_M/Grooms/Mustache_M_Curly",
+    "kind": "mustache",
+    "points": 16
+   }
+  ]
  },
  "Female_Laborer": {
   "status": "ok",
@@ -6622,8 +6905,182 @@
   ]
  },
  "FormalWomen1": {
-  "status": "skip",
-  "skip": "no library model"
+  "status": "ok",
+  "notes": [
+   "the library folder only has the Lite model: built from the full one"
+  ],
+  "library": "FormalWomen1",
+  "file": "Y:/MH_Build/three/models/FormalWomen1.glb",
+  "head": {
+   "node": "BaseHead",
+   "material": "Head"
+  },
+  "primitives": [
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.011",
+    "material": "Head",
+    "alpha": "MASK",
+    "baseColor": "T_Head_C",
+    "role": "head"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.011",
+    "material": "TeethSofia",
+    "alpha": "OPAQUE",
+    "baseColor": null,
+    "role": "teeth"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.011",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": "eyeColor",
+    "role": "hidden"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.011",
+    "material": "EyeSofia",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Eye_C",
+    "role": "eyes"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.011",
+    "material": "EyeSofia",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Eye_C",
+    "role": "eyes"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.011",
+    "material": "Eyeocclusion",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyeocclusion_C",
+    "role": "eyeOcclusion"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.011",
+    "material": "Lashes",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyelashes_L_SlightCurl_Coverage",
+    "role": "lashes",
+    "cardKind": "lashes"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.011",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": "eyeColor",
+    "role": "hidden"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.011",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": "eyeColor",
+    "role": "hidden"
+   },
+   {
+    "node": "Blennd",
+    "mesh": "Mesh.008",
+    "material": "hair_blend",
+    "alpha": "BLEND",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "Bot",
+    "mesh": "Mesh",
+    "material": "Bot2",
+    "alpha": "OPAQUE",
+    "baseColor": "Cloth_Low_diffuse",
+    "role": "cloth"
+   },
+   {
+    "node": "Clip.001",
+    "mesh": "Mesh.009",
+    "material": "hair_clip",
+    "alpha": "MASK",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "Top",
+    "mesh": "Mesh.002",
+    "material": "Top20",
+    "alpha": "OPAQUE",
+    "baseColor": "Cloth_Top_diffuse",
+    "role": "cloth"
+   }
+  ],
+  "strip": {
+   "keep": [
+    "BaseHead",
+    "Bot",
+    "Top"
+   ],
+   "dropMaterial": [
+    "Lashes"
+   ],
+   "images": {
+    "T_Head_C": {
+     "role": "baseColor",
+     "ue": "/Game/Metahumans/FormalWomen1/Face/T_Head_BC"
+    },
+    "T_Head_N": {
+     "role": "normal",
+     "ue": "/Game/Metahumans/FormalWomen1/Face/Baked/T_Head_N"
+    },
+    "T_Head_R": {
+     "role": "srmf",
+     "ue": "/Game/Metahumans/FormalWomen1/Face/Baked/T_Head_SRMF"
+    }
+   },
+   "addTexture": [],
+   "dropImages": [
+    "Teeth",
+    "Teeth_spec",
+    "Teeth_normal",
+    "Teeth_roughness"
+   ]
+  },
+  "removed": {
+   "nodes": [
+    "Blennd",
+    "Clip.001"
+   ],
+   "materials": [
+    "Lashes"
+   ]
+  },
+  "grooms": [
+   {
+    "asset": "/Game/Metahumans/FormalWomen1/Grooms/Eyebrows_L_Shaded",
+    "kind": "brows",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/FormalWomen1/Grooms/Eyelashes_L_SlightCurl",
+    "kind": "lashes",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/FormalWomen1/Grooms/Hair_S_LowPonytail",
+    "kind": "hair",
+    "points": 24
+   }
+  ]
  },
  "Formal_F1": {
   "status": "ok",
@@ -10924,6 +11381,154 @@
    }
   ]
  },
+ "Nurse_F_V2": {
+  "status": "ok",
+  "notes": [],
+  "library": "Nurse_F_V2",
+  "file": "Nurse_F_V2/Nurse_F_V2.glb",
+  "head": {
+   "node": "Head_MH",
+   "material": "Head.001"
+  },
+  "primitives": [
+   {
+    "node": "cloth",
+    "mesh": "Mesh.004",
+    "material": "Cloth1",
+    "alpha": "OPAQUE",
+    "baseColor": "Nurse_F_V2_Cloth1_complete",
+    "role": "cloth"
+   },
+   {
+    "node": "cloth",
+    "mesh": "Mesh.004",
+    "material": "Cloth2",
+    "alpha": "OPAQUE",
+    "baseColor": "Nurse_F_V2_Cloth2_complete",
+    "role": "cloth"
+   },
+   {
+    "node": "HairBlind",
+    "mesh": "Mesh.006",
+    "material": "Blind.002",
+    "alpha": "BLEND",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "HairClip",
+    "mesh": "Mesh.005",
+    "material": "Blind_Clip",
+    "alpha": "MASK",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Head.001",
+    "alpha": "OPAQUE",
+    "baseColor": "Nurse_F_V2_Headbaked_fixed",
+    "role": "head"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Teeth.002",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Teeth",
+    "role": "teeth"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyes.001",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Eye_C",
+    "role": "eyes"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyeocclusion.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyeocclusion_C",
+    "role": "eyeOcclusion"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Lashes.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyelashes_L_SlightCurl_Coverage",
+    "role": "lashes",
+    "cardKind": "lashes"
+   }
+  ],
+  "strip": {
+   "keep": [
+    "cloth",
+    "Head_MH"
+   ],
+   "dropMaterial": [
+    "Lashes.001"
+   ],
+   "images": {
+    "Nurse_F_V2_Headbaked_fixed": {
+     "role": "baseColor",
+     "ue": "/Game/Metahumans/Nurse_F_V2/Face/Baked/T_Head_BC"
+    },
+    "Nurse_F_V2_Headbaked_normal": {
+     "role": "normal",
+     "ue": "/Game/Metahumans/Nurse_F_V2/Face/Baked/T_Head_N"
+    },
+    "Nurse_F_V2_Headbaked_roughness": {
+     "role": "srmf",
+     "ue": "/Game/Metahumans/Nurse_F_V2/Face/Baked/T_Head_SRMF"
+    }
+   },
+   "addTexture": [],
+   "dropImages": [
+    "T_Teeth"
+   ]
+  },
+  "removed": {
+   "nodes": [
+    "HairBlind",
+    "HairClip"
+   ],
+   "materials": [
+    "Lashes.001"
+   ]
+  },
+  "grooms": [
+   {
+    "asset": "/Game/Metahumans/Nurse_F_V2/Grooms/Eyebrows_L_Shaded",
+    "kind": "brows",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/Nurse_F_V2/Grooms/Eyelashes_L_Curl",
+    "kind": "lashes",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/Nurse_F_V2/Grooms/Hair_S_LowPonytail",
+    "kind": "hair",
+    "points": 24
+   }
+  ]
+ },
  "PNN_CH1": {
   "status": "ok",
   "notes": [
@@ -11704,6 +12309,155 @@
    },
    {
     "asset": "/Game/Metahumans/Pilot_F_1/Grooms/Hair_S_LowPonytail",
+    "kind": "hair",
+    "points": 24
+   }
+  ]
+ },
+ "Pilot_F_2": {
+  "status": "ok",
+  "notes": [
+   "the library folder only has the Lite model: built from the full one"
+  ],
+  "library": "Pilot_F_2",
+  "file": "O:/Downloads/Web_MH/Pilot_F_2/Pilot_F_2.glb",
+  "head": {
+   "node": "Head_MH",
+   "material": "Head"
+  },
+  "primitives": [
+   {
+    "node": "cloth",
+    "mesh": "Mesh.004",
+    "material": "Cloth2",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Cloth2_C",
+    "role": "cloth"
+   },
+   {
+    "node": "cloth",
+    "mesh": "Mesh.004",
+    "material": "Cloth1",
+    "alpha": "OPAQUE",
+    "baseColor": "Pilot_F_2_Cloth1_complete",
+    "role": "cloth"
+   },
+   {
+    "node": "HairClip",
+    "mesh": "Mesh.005",
+    "material": "Clip.001",
+    "alpha": "MASK",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "HairClip",
+    "mesh": "Mesh.005",
+    "material": "Blind.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Head",
+    "alpha": "OPAQUE",
+    "baseColor": "Pilot_F_2_Headbaked_fixed",
+    "role": "head"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Teeth.001",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Teeth",
+    "role": "teeth"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyes.003",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Eye_C",
+    "role": "eyes"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyeocclusion.002",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyeocclusion_C",
+    "role": "eyeOcclusion"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Lashes",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyelashes_L_SlightCurl_Coverage",
+    "role": "lashes",
+    "cardKind": "lashes"
+   }
+  ],
+  "strip": {
+   "keep": [
+    "cloth",
+    "Head_MH"
+   ],
+   "dropMaterial": [
+    "Lashes"
+   ],
+   "images": {
+    "Pilot_F_2_Headbaked_fixed": {
+     "role": "baseColor",
+     "ue": "/Game/Metahumans/Pilot_F_2/Face/Baked/T_Head_BC_PilotF2"
+    },
+    "Pilot_F_2_Headbaked_normal": {
+     "role": "normal",
+     "ue": "/Game/Metahumans/Pilot_F_2/Face/Baked/T_Head_N"
+    },
+    "Pilot_F_2_Headbaked_roughness": {
+     "role": "srmf",
+     "ue": "/Game/Metahumans/Pilot_F_2/Face/Baked/T_Head_SRMF"
+    }
+   },
+   "addTexture": [],
+   "dropImages": [
+    "T_Teeth"
+   ]
+  },
+  "removed": {
+   "nodes": [
+    "HairClip"
+   ],
+   "materials": [
+    "Lashes"
+   ]
+  },
+  "grooms": [
+   {
+    "asset": "/Game/Metahumans/Pilot_F_2/Grooms/Eyebrows_M_Thin",
+    "kind": "brows",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/Pilot_F_2/Grooms/Eyelashes_L_SlightCurl",
+    "kind": "lashes",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/Pilot_F_2/Grooms/Hair_L_HighPonytail",
     "kind": "hair",
     "points": 24
    }
@@ -12862,6 +13616,197 @@
    }
   ]
  },
+ "Sales_Man": {
+  "status": "ok",
+  "notes": [
+   "the library folder only has the Lite model: built from the full one",
+   "library folder by alias match: Sales_M",
+   "BP has a beard groom, the GLB no beard cards (painted or absent in the export)",
+   "BP has a mustache groom, the GLB no mustache cards (painted or absent in the export)"
+  ],
+  "library": "Sales_M",
+  "file": "O:/Downloads/Web_MH/Sales_M/Sales_M.glb",
+  "head": {
+   "node": "BaseHead",
+   "material": "Head.001"
+  },
+  "primitives": [
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.009",
+    "material": "Head.001",
+    "alpha": "MASK",
+    "baseColor": "T_Head_Baked_diffuse",
+    "role": "head"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.009",
+    "material": "Teeth.001",
+    "alpha": "OPAQUE",
+    "baseColor": null,
+    "role": "teeth"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.009",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.009",
+    "material": "Eyes.002",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Eye_C",
+    "role": "eyes"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.009",
+    "material": "Eyes.002",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Eye_C",
+    "role": "eyes"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.009",
+    "material": "Eyeocclusion.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyeocclusion_C",
+    "role": "eyeOcclusion"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.009",
+    "material": "Lashes.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyelashes_L_SlightCurl_Coverage",
+    "role": "lashes",
+    "cardKind": "lashes"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.009",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh.009",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "Bot",
+    "mesh": "Mesh.008",
+    "material": "M_Bot.001",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Bot_diffuse",
+    "role": "cloth"
+   },
+   {
+    "node": "SM_Blennd",
+    "mesh": "Mesh.012",
+    "material": "Blend",
+    "alpha": "BLEND",
+    "baseColor": "T_hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "SM_Clip",
+    "mesh": "Mesh.010",
+    "material": "Clip",
+    "alpha": "MASK",
+    "baseColor": "T_hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "Top",
+    "mesh": "Mesh.007",
+    "material": "M_Top.001",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Top_diffuse",
+    "role": "cloth"
+   }
+  ],
+  "strip": {
+   "keep": [
+    "BaseHead",
+    "Bot",
+    "Top"
+   ],
+   "dropMaterial": [
+    "Lashes.001"
+   ],
+   "images": {
+    "T_Head_Baked_diffuse": {
+     "role": "baseColor",
+     "ue": "/Game/Metahumans/Sales_Man/Face/Baked/T_Head_BC"
+    },
+    "T_Head_Baked_normal": {
+     "role": "normal",
+     "ue": "/Game/Metahumans/Sales_Man/Face/Baked/T_Head_N"
+    },
+    "NOCloth_Head_Baked_roughness": {
+     "role": "srmf",
+     "ue": "/Game/Metahumans/Sales_Man/Face/Baked/T_Head_SRMF"
+    }
+   },
+   "addTexture": [],
+   "dropImages": [
+    "Teeth",
+    "Teeth_spec",
+    "Teeth_normal",
+    "Teeth_roughness"
+   ]
+  },
+  "removed": {
+   "nodes": [
+    "SM_Blennd",
+    "SM_Clip"
+   ],
+   "materials": [
+    "Lashes.001"
+   ]
+  },
+  "grooms": [
+   {
+    "asset": "/Game/Metahumans/Sales_Man/Grooms/Beard_S_Full",
+    "kind": "beard",
+    "points": 16
+   },
+   {
+    "asset": "/Game/Metahumans/Sales_Man/Grooms/Eyebrows_M_FlatThick",
+    "kind": "brows",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/Sales_Man/Grooms/Eyelashes_S_Fine",
+    "kind": "lashes",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/Sales_Man/Grooms/Hair_S_HairLoss",
+    "kind": "hair",
+    "points": 24
+   },
+   {
+    "asset": "/Game/Metahumans/Sales_Man/Grooms/Mustache_S_ChinStrap",
+    "kind": "mustache",
+    "points": 16
+   }
+  ]
+ },
  "Sales_Women": {
   "status": "ok",
   "notes": [
@@ -13588,6 +14533,284 @@
    },
    {
     "asset": "/Game/Metahumans/School_OfficerF/Grooms/Hair_S_LowPonytail",
+    "kind": "hair",
+    "points": 24
+   }
+  ]
+ },
+ "School_OfficerM": {
+  "status": "ok",
+  "notes": [
+   "the library folder only has the Lite model: built from the full one",
+   "BP has a hair groom, the GLB no hair cards (painted or absent in the export)"
+  ],
+  "library": "School_OfficerM",
+  "file": "O:/Downloads/Web_MH/School_OfficerM/School_OfficerM.glb",
+  "head": {
+   "node": "Head_MH",
+   "material": "Head"
+  },
+  "primitives": [
+   {
+    "node": "cloth",
+    "mesh": "Mesh.004",
+    "material": "Cloth2",
+    "alpha": "OPAQUE",
+    "baseColor": "School_OfficerM_Cloth2_complete",
+    "role": "cloth"
+   },
+   {
+    "node": "cloth",
+    "mesh": "Mesh.004",
+    "material": "Cloth1",
+    "alpha": "OPAQUE",
+    "baseColor": "School_OfficerM_Cloth1_complete",
+    "role": "cloth"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Head",
+    "alpha": "OPAQUE",
+    "baseColor": "School_OfficerM_Headbaked_fixed",
+    "role": "head"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Teeth.001",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Teeth",
+    "role": "teeth"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyes.003",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Eye_C",
+    "role": "eyes"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyeocclusion.002",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyeocclusion_C",
+    "role": "eyeOcclusion"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Lashes",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyelashes_L_SlightCurl_Coverage",
+    "role": "lashes",
+    "cardKind": "lashes"
+   }
+  ],
+  "strip": {
+   "keep": [
+    "cloth",
+    "Head_MH"
+   ],
+   "dropMaterial": [
+    "Lashes"
+   ],
+   "images": {
+    "School_OfficerM_Headbaked_fixed": {
+     "role": "baseColor",
+     "ue": "/Game/Metahumans/School_OfficerM/Face/Baked/T_Head_BC_OfficerM"
+    },
+    "School_OfficerM_Headbaked_normal": {
+     "role": "normal",
+     "ue": "/Game/Metahumans/School_OfficerM/Face/Baked/T_Head_N"
+    },
+    "School_OfficerM_Headbaked_roughness": {
+     "role": "srmf",
+     "ue": "/Game/Metahumans/School_OfficerM/Face/Baked/T_Head_SRMF"
+    }
+   },
+   "addTexture": [],
+   "dropImages": [
+    "T_Teeth"
+   ]
+  },
+  "removed": {
+   "nodes": [],
+   "materials": [
+    "Lashes"
+   ]
+  },
+  "grooms": [
+   {
+    "asset": "/Game/Metahumans/School_OfficerM/Grooms/Eyebrows_M_FlatThick",
+    "kind": "brows",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/School_OfficerM/Grooms/Eyelashes_S_Sparse",
+    "kind": "lashes",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/School_OfficerM/Grooms/Hair_S_BaldingStubble",
+    "kind": "hair",
+    "points": 24
+   }
+  ]
+ },
+ "Scientist_F": {
+  "status": "ok",
+  "notes": [],
+  "library": "Scientist_F",
+  "file": "Scientist_F/Scientist_F.glb",
+  "head": {
+   "node": "Head_MH",
+   "material": "Head"
+  },
+  "primitives": [
+   {
+    "node": "cloth",
+    "mesh": "Mesh.004",
+    "material": "Cloth2",
+    "alpha": "OPAQUE",
+    "baseColor": "Scientist_F_Cloth2_diffuse",
+    "role": "cloth"
+   },
+   {
+    "node": "cloth",
+    "mesh": "Mesh.004",
+    "material": "Cloth1",
+    "alpha": "OPAQUE",
+    "baseColor": "Scientist_F_Cloth1_diffuse",
+    "role": "cloth"
+   },
+   {
+    "node": "HairBlind",
+    "mesh": "Mesh.006",
+    "material": "Blend",
+    "alpha": "BLEND",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "HairClip",
+    "mesh": "Mesh.005",
+    "material": "Clip",
+    "alpha": "MASK",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Head",
+    "alpha": "OPAQUE",
+    "baseColor": "Scientist_F_Headbaked_diffuse",
+    "role": "head"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Teeth.001",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Teeth",
+    "role": "teeth"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyes.001",
+    "alpha": "OPAQUE",
+    "baseColor": "MI_EyeL_Baked_BaseColoara1",
+    "role": "eyes"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyeocclusion.002",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyeocclusion_C",
+    "role": "eyeOcclusion"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Lashes",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyelashes_L_SlightCurl_Coverage",
+    "role": "lashes",
+    "cardKind": "lashes"
+   }
+  ],
+  "strip": {
+   "keep": [
+    "cloth",
+    "Head_MH"
+   ],
+   "dropMaterial": [
+    "Lashes"
+   ],
+   "images": {
+    "Scientist_F_Headbaked_diffuse": {
+     "role": "baseColor",
+     "ue": "/Game/Metahumans/Scientist_F/Face/Baked/T_Head_BC"
+    },
+    "Scientist_F_Headbaked_normal": {
+     "role": "normal",
+     "ue": "/Game/Metahumans/Scientist_F/Face/Baked/T_Head_N"
+    },
+    "Scientist_F_Headbaked_roughness": {
+     "role": "srmf",
+     "ue": "/Game/Metahumans/Scientist_F/Face/Baked/T_Head_SRMF"
+    }
+   },
+   "addTexture": [],
+   "dropImages": [
+    "T_Teeth"
+   ]
+  },
+  "removed": {
+   "nodes": [
+    "HairBlind",
+    "HairClip"
+   ],
+   "materials": [
+    "Lashes"
+   ]
+  },
+  "grooms": [
+   {
+    "asset": "/Game/Metahumans/Scientist_F/Grooms/Eyebrows_M_Thick",
+    "kind": "brows",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/Scientist_F/Grooms/Eyelashes_L_SlightCurl",
+    "kind": "lashes",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/Scientist_F/Grooms/Hair_M_BobStraight",
     "kind": "hair",
     "points": 24
    }
@@ -17424,6 +18647,550 @@
     "asset": "/Game/Metahumans/Waitress_02/Grooms/Hair_S_Updo",
     "kind": "hair",
     "points": 24
+   }
+  ]
+ },
+ "Female_Doctor": {
+  "status": "ok",
+  "notes": [
+   "the library folder only has the Lite model: built from the full one"
+  ],
+  "library": "Female_Doctor",
+  "file": "O:/Downloads/Web_MH/FemaleDoctor/FemaleDoctor.glb",
+  "head": {
+   "node": "Head_MH",
+   "material": "Head"
+  },
+  "primitives": [
+   {
+    "node": "HairBlind",
+    "mesh": "Mesh.004",
+    "material": "hair_blend",
+    "alpha": "BLEND",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "HairClip",
+    "mesh": "Mesh.005",
+    "material": "hair_clip",
+    "alpha": "MASK",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Head",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Head_Baked_complete",
+    "role": "head"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Teeth.003",
+    "alpha": "OPAQUE",
+    "baseColor": null,
+    "role": "teeth"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Hide.001",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyes.001",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Eye_C",
+    "role": "eyes"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Eyeocclusion.002",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyeocclusion_C",
+    "role": "eyeOcclusion"
+   },
+   {
+    "node": "Head_MH",
+    "mesh": "Mesh.001",
+    "material": "Lashes.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyelashes_L_SlightCurl_Coverage",
+    "role": "lashes",
+    "cardKind": "lashes"
+   },
+   {
+    "node": "SM_Bot.001",
+    "mesh": "Mesh.002",
+    "material": "Bot",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Bot_complete",
+    "role": "cloth"
+   },
+   {
+    "node": "SM_Top.001",
+    "mesh": "Mesh.003",
+    "material": "Top",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Top_complete",
+    "role": "cloth"
+   }
+  ],
+  "strip": {
+   "keep": [
+    "Head_MH",
+    "SM_Bot.001",
+    "SM_Top.001"
+   ],
+   "dropMaterial": [
+    "Lashes.001"
+   ],
+   "images": {
+    "T_Head_Baked_complete": {
+     "role": "baseColor",
+     "ue": "/Game/Metahumans/Female_Doctor/Face/Baked/T_Head_BC"
+    },
+    "T_Head_Baked_normal": {
+     "role": "normal",
+     "ue": "/Game/Metahumans/Female_Doctor/Face/Baked/T_Head_N"
+    },
+    "T_Head_Baked_roughness": {
+     "role": "srmf",
+     "ue": "/Game/Metahumans/Female_Doctor/Face/Baked/T_Head_SRMF"
+    }
+   },
+   "addTexture": [],
+   "dropImages": [
+    "Teeth_roughness",
+    "Teeth",
+    "Teeth_normal",
+    "Teeth_spec"
+   ]
+  },
+  "removed": {
+   "nodes": [
+    "HairBlind",
+    "HairClip"
+   ],
+   "materials": [
+    "Lashes.001"
+   ]
+  },
+  "grooms": [
+   {
+    "asset": "/Game/Metahumans/Female_Doctor/Grooms/Eyebrows_M_Thin",
+    "kind": "brows",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/Female_Doctor/Grooms/Eyelashes_L_SlightCurl",
+    "kind": "lashes",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/Female_Doctor/Grooms/Hair_S_LowPonytail",
+    "kind": "hair",
+    "points": 24
+   }
+  ]
+ },
+ "Gladiator_M": {
+  "status": "ok",
+  "notes": [
+   "the library folder only has the Lite model: built from the full one",
+   "no visible lash groom in the BP: lash cards still removed",
+   "BP has a beard groom, the GLB no beard cards (painted or absent in the export)",
+   "BP has a mustache groom, the GLB no mustache cards (painted or absent in the export)"
+  ],
+  "library": "Gladiator_M",
+  "file": "O:/Downloads/Web_MH/Gladiator_M/Gladiator.glb",
+  "head": {
+   "node": "BaseHead",
+   "material": "Head.001"
+  },
+  "primitives": [
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh",
+    "material": "Head.001",
+    "alpha": "MASK",
+    "baseColor": "T_Head_Baked_complete",
+    "role": "head"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh",
+    "material": "Teeth.001",
+    "alpha": "OPAQUE",
+    "baseColor": null,
+    "role": "teeth"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh",
+    "material": "Eyes.001",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Eye_C",
+    "role": "eyes"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh",
+    "material": "Eyes.001",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Eye_C",
+    "role": "eyes"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh",
+    "material": "Eyeocclusion.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyeocclusion_C",
+    "role": "eyeOcclusion"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh",
+    "material": "Lashes.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyelashes_L_SlightCurl_Coverage",
+    "role": "lashes",
+    "cardKind": "lashes"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "BaseHead",
+    "mesh": "Mesh",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "Blend2",
+    "mesh": "Mesh.001",
+    "material": "Blend",
+    "alpha": "BLEND",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "Clip1",
+    "mesh": "Mesh.002",
+    "material": "Clip",
+    "alpha": "MASK",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "Cloth",
+    "mesh": "Mesh.004",
+    "material": "Top",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Cloth1_complete",
+    "role": "cloth"
+   },
+   {
+    "node": "Cloth",
+    "mesh": "Mesh.004",
+    "material": "Top",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Cloth1_complete",
+    "role": "cloth"
+   },
+   {
+    "node": "Cloth",
+    "mesh": "Mesh.004",
+    "material": "Bot",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Cloth2_complete",
+    "role": "cloth"
+   }
+  ],
+  "strip": {
+   "keep": [
+    "BaseHead",
+    "Cloth"
+   ],
+   "dropMaterial": [
+    "Lashes.001"
+   ],
+   "images": {
+    "T_Head_Baked_complete": {
+     "role": "baseColor",
+     "ue": "/Game/Metahumans/GLADIATOR/Face/Baked/T_Head_BC"
+    },
+    "T_Head_Baked_normal": {
+     "role": "normal",
+     "ue": "/Game/Metahumans/GLADIATOR/Face/Baked/T_Head_N"
+    },
+    "T_Head_Baked_roughness": {
+     "role": "srmf",
+     "ue": "/Game/Metahumans/GLADIATOR/Face/Baked/T_Head_SRMF"
+    }
+   },
+   "addTexture": [],
+   "dropImages": [
+    "Teeth_roughness",
+    "Teeth",
+    "Teeth_normal",
+    "Teeth_spec"
+   ]
+  },
+  "removed": {
+   "nodes": [
+    "Blend2",
+    "Clip1"
+   ],
+   "materials": [
+    "Lashes.001"
+   ]
+  },
+  "grooms": [
+   {
+    "asset": "/Game/Metahumans/GLADIATOR/Grooms/Beard_M_Stubble",
+    "kind": "beard",
+    "points": 16
+   },
+   {
+    "asset": "/Game/Metahumans/GLADIATOR/Grooms/Eyebrows_M_Slit",
+    "kind": "brows",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/GLADIATOR/Grooms/Hair_M_SideSweptFringe",
+    "kind": "hair",
+    "points": 24
+   },
+   {
+    "asset": "/Game/Metahumans/GLADIATOR/Grooms/Mustache_M_Stubble",
+    "kind": "mustache",
+    "points": 16
+   }
+  ]
+ },
+ "Jesse": {
+  "status": "ok",
+  "notes": [
+   "the library folder only has the Lite model: built from the full one"
+  ],
+  "library": "Jesse",
+  "file": "Y:/MH_Build/three/models/JesseMH.glb",
+  "head": {
+   "node": "HeadFull",
+   "material": "Head.001"
+  },
+  "primitives": [
+   {
+    "node": "Blend",
+    "mesh": "Mesh.030",
+    "material": "Blend",
+    "alpha": "BLEND",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "Bot",
+    "mesh": "Mesh.014",
+    "material": "Bot",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Bot_C",
+    "role": "cloth"
+   },
+   {
+    "node": "Clip",
+    "mesh": "Mesh.027",
+    "material": "Clip",
+    "alpha": "MASK",
+    "baseColor": "T_Hair_C",
+    "role": "hairCard",
+    "cardKind": "hair"
+   },
+   {
+    "node": "HeadFull",
+    "mesh": "Mesh.001",
+    "material": "Stach",
+    "alpha": "BLEND",
+    "baseColor": "T_Stach_C",
+    "role": "hairCard",
+    "cardKind": "mustache"
+   },
+   {
+    "node": "HeadFull",
+    "mesh": "Mesh.001",
+    "material": "Head.001",
+    "alpha": "MASK",
+    "baseColor": "T_Head_C1",
+    "role": "head"
+   },
+   {
+    "node": "HeadFull",
+    "mesh": "Mesh.001",
+    "material": "Teeth.001",
+    "alpha": "OPAQUE",
+    "baseColor": null,
+    "role": "teeth"
+   },
+   {
+    "node": "HeadFull",
+    "mesh": "Mesh.001",
+    "material": "Hide",
+    "alpha": "BLEND",
+    "baseColor": null,
+    "role": "hidden"
+   },
+   {
+    "node": "HeadFull",
+    "mesh": "Mesh.001",
+    "material": "Eyes.002",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Eye_C",
+    "role": "eyes"
+   },
+   {
+    "node": "HeadFull",
+    "mesh": "Mesh.001",
+    "material": "Eyeocclusion.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyeocclusion_C",
+    "role": "eyeOcclusion"
+   },
+   {
+    "node": "HeadFull",
+    "mesh": "Mesh.001",
+    "material": "Lashes.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Eyelashes_L_SlightCurl_Coverage",
+    "role": "lashes",
+    "cardKind": "lashes"
+   },
+   {
+    "node": "HeadFull",
+    "mesh": "Mesh.001",
+    "material": "Beard.001",
+    "alpha": "BLEND",
+    "baseColor": "T_Beard_C",
+    "role": "hairCard",
+    "cardKind": "beard"
+   },
+   {
+    "node": "HeadFull",
+    "mesh": "Mesh.001",
+    "material": "Brows",
+    "alpha": "BLEND",
+    "baseColor": "T_Brows_C",
+    "role": "hairCard",
+    "cardKind": "brows"
+   },
+   {
+    "node": "Top",
+    "mesh": "Mesh",
+    "material": "Top",
+    "alpha": "OPAQUE",
+    "baseColor": "T_Top_C",
+    "role": "cloth"
+   }
+  ],
+  "strip": {
+   "keep": [
+    "Bot",
+    "HeadFull",
+    "Top"
+   ],
+   "dropMaterial": [
+    "Stach",
+    "Lashes.001",
+    "Beard.001",
+    "Brows"
+   ],
+   "images": {
+    "T_Head_C1": {
+     "role": "baseColor",
+     "ue": "/Game/Metahumans/Jesse/Face/Baked/T_Head"
+    },
+    "T_Head_N": {
+     "role": "normal",
+     "ue": "/Game/Metahumans/Jesse/Face/Baked/T_Head_N"
+    },
+    "T_Head_R": {
+     "role": "srmf",
+     "ue": "/Game/Metahumans/Jesse/Face/Baked/T_Head_SRMF"
+    }
+   },
+   "addTexture": [],
+   "dropImages": [
+    "Teeth",
+    "Teeth_spec",
+    "Teeth_normal",
+    "Teeth_roughness"
+   ]
+  },
+  "removed": {
+   "nodes": [
+    "Blend",
+    "Clip"
+   ],
+   "materials": [
+    "Stach",
+    "Lashes.001",
+    "Beard.001",
+    "Brows"
+   ]
+  },
+  "grooms": [
+   {
+    "asset": "/Game/Metahumans/Jesse/Grooms/Beard_S_Full",
+    "kind": "beard",
+    "points": 16
+   },
+   {
+    "asset": "/Game/Metahumans/Jesse/Grooms/Eyebrows_M_Dense",
+    "kind": "brows",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/Jesse/Grooms/Eyelashes_S_Fine",
+    "kind": "lashes",
+    "points": 8
+   },
+   {
+    "asset": "/Game/Metahumans/Jesse/Grooms/Hair_S_CurlyFade",
+    "kind": "hair",
+    "points": 24
+   },
+   {
+    "asset": "/Game/Metahumans/Jesse/Grooms/Mustache_S_ChinStrap",
+    "kind": "mustache",
+    "points": 16
    }
   ]
  }

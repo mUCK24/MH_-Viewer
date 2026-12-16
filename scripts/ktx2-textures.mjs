@@ -69,7 +69,8 @@ const large = new Set( doc.getRoot().listTextures().filter( ( t ) => {
 for ( const m of doc.getRoot().listMaterials() ) {
 
 	const rough = m.getMetallicRoughnessTexture(), albedo = m.getBaseColorTexture();
-	if ( rough && large.has( rough ) ) rough.setExtras( { ...rough.getExtras(), skinMeans: ( await skinMeans( rough.getImage(), albedo?.getImage() ) ).map( ( v ) => + v.toFixed( 5 ) ) } );
+	// (kept where an earlier step set them: split-body-skin.mjs)
+	if ( rough && large.has( rough ) && ! rough.getExtras().skinMeans ) rough.setExtras( { ...rough.getExtras(), skinMeans: ( await skinMeans( rough.getImage(), albedo?.getImage() ) ).map( ( v ) => + v.toFixed( 5 ) ) } );
 	if ( albedo && large.has( albedo ) ) {
 
 		const mean = await albedoMean( albedo.getImage() );
@@ -87,7 +88,7 @@ for ( const tex of large ) {
 	const name = tex.getName() || tex.getURI() || 'texture';
 	const srgb = getTextureColorSpace( tex ) === 'srgb';
 	const normal = listTextureSlots( tex ).includes( 'normalTexture' );
-	const kind = srgb ? 'color' : normal ? 'normal' : 'data';
+	const kind = srgb ? tex.getExtras().fine ? 'fine' : 'color' : normal ? 'normal' : 'data';
 	const source = Buffer.from( tex.getImage() );
 
 	const t0 = Date.now();
