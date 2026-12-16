@@ -880,3 +880,20 @@ a source mesh; all 8 grooms sit as authored (0-0.1 mm).
 | --- | --- | --- |
 | FormalWomen1 | 52.0 MB | 112,880 |
 | Jesse | 59.7 MB | 111,789 |
+
+## WebP cloth (2026-12-16)
+
+`Y:/Web_MH - WebP` is `Y:/Web_MH` (the finished KTX2 characters, 123 files) with the cloth's colour, normal and
+roughness maps as WebP from the original GLBs. Head, eyes, hair, geometry and the saved looks are the same bytes.
+24 files had it already; `scripts/cloth-webp.mjs "Y:/Web_MH - WebP"` did the other 99 (its header has the options).
+
+* 685 of the 744 material slots (an atlas counts once per slot) hold the original WebP byte for byte.
+* Corrected since the original, so the corrected image goes in, not the original: the outfit atlases with bare skin
+  painted in (African_F01 / F02, Chinese_F_V1, Female_Doctor, Fitness, FormalWomen1, Gladiator_M, Indian_F_2, Jesse,
+  Pilot_F_2, Sales_Man, School_OfficerM, Scientist_F, Stephane, Viking), and the Gladiators' metal. Gladiator_F's was
+  fixed in the finished file only: `--image`, with the PNGs in `Y:/MH_Build/tools/gladiator-metal`.
+* Originals that are not WebP: PNG as lossless WebP (Bellman, FormalWomen1, Jesse, Myles), Sales_Man's 4096 maps as
+  WebP of quality 95.
+
+6,081 MB against 6,065. The GPU holds WebP uncompressed: about 65 MB more per character with four 2048 maps, about
+290 MB more for Sales_Man. `prepare-pack.mjs check` wants KTX2 everywhere, so it fails on these files by design.
