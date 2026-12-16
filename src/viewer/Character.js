@@ -67,11 +67,15 @@ export class Character {
 
 		}
 
-		const gltf = await this.loader.loadAsync( url, ( e ) => onProgress?.( e.total ? e.loaded / e.total : 0 ) );
+		// fetched here rather than by the GLTFLoader, to keep the file for Export character file
+		const data = await new THREE.FileLoader().setResponseType( 'arraybuffer' ).loadAsync( url, ( e ) => onProgress?.( e.total ? e.loaded / e.total : 0 ) );
+		const source = new Blob( [ data ], { type: 'model/gltf-binary' } );
+		const gltf = await this.loader.parseAsync( data, THREE.LoaderUtils.extractUrlBase( url ) );
 		// a character file (CharacterPack.js) brings its own grooms, eye / teeth maps and look
 		const pack = await readPack( gltf.parser );
 		this.dispose();
 		this.pack = pack;
+		this.source = source; // the .glb as loaded
 
 		const root = gltf.scene;
 		root.name = 'Character';

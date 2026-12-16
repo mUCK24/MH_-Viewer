@@ -305,7 +305,7 @@ const characterSettings = {
 
 		const name = currentName ?? 'character';
 		const notes = [];
-		const data = await exportCharacterFile( viewer, { url: viewer.currentUrl, name, notes } );
+		const data = await exportCharacterFile( viewer, { name, notes } );
 		const a = document.createElement( 'a' );
 		a.href = URL.createObjectURL( new Blob( [ data ], { type: 'model/gltf-binary' } ) );
 		a.download = `${safeKey( name )}.glb`;

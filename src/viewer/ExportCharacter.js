@@ -11,10 +11,21 @@ import { headMapsForPack } from './HeadMaps.js';
  * names the viewer couldn't match. `notes` (an array) collects what the user should know (e.g. a face
  * map that could not be compressed).
  */
-export async function exportCharacterFile( viewer, { url, name, notes = [] } ) {
+export async function exportCharacterFile( viewer, { name, notes = [] } ) {
 
 	const ch = viewer.character;
-	const blobOf = async ( source ) => typeof source === 'string' ? ( await fetch( source ) ).blob() : source;
+	const blobOf = async ( source, what ) => {
+
+		if ( typeof source !== 'string' ) return source;
+		const res = await fetch( source ).catch( () => {
+
+			throw new Error( `${what} could not be read. Is the dev server still running?` );
+
+		} );
+		if ( ! res.ok ) throw new Error( `${what}: HTTP ${res.status}` );
+		return res.blob();
+
+	};
 
 	// the maps the character uses: its pack's own, or the library set matched by name
 	const packed = ( folder ) => {
@@ -27,7 +38,7 @@ export async function exportCharacterFile( viewer, { url, name, notes = [] } ) {
 	const files = [];
 	const add = async ( folder, fileName, source ) => {
 
-		const data = await ( await blobOf( source ) ).arrayBuffer();
+		const data = await ( await blobOf( source, fileName ) ).arrayBuffer();
 		files.push( { path: `${folder}/${fileName}.${imageExtension( data )}`, data } );
 
 	};
@@ -73,8 +84,9 @@ export async function exportCharacterFile( viewer, { url, name, notes = [] } ) {
 
 	}
 
-	const glb = await ( await blobOf( url ) ).arrayBuffer();
-	return packGlb( glb, { name, files, settings: look } );
+	// the bytes the viewer loaded, not its URL again: the dev server may have stopped since, or an opened
+	// file changed on disk, and either fails the fetch ("Failed to fetch")
+	return packGlb( await ch.source.arrayBuffer(), { name, files, settings: look } );
 
 }
 
