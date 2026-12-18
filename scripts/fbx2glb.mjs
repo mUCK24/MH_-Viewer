@@ -8,7 +8,8 @@
  *
  * Keeps only what the viewer's retarget (src/viewer/Retarget.js) reads: the skeleton in its rest
  * pose, every bone's rotation track and the hip's translation track (scale and other translation
- * tracks are dropped), with repeated keys removed (AnimationClip.optimize). The bones are written as
+ * tracks are dropped: a root-motion clip such as a walk plays in place), with repeated keys removed
+ * (AnimationClip.optimize) and the extra last frame of Unreal's FBX export trimmed. The bones are written as
  * a glTF skin (on a one-triangle stand-in mesh), so the loader rebuilds them as bones, leaf bones
  * included.
  */
@@ -54,7 +55,28 @@ if ( ! bones.some( ( b ) => b.name === hip ) ) throw new Error( `${input}: no hi
 
 const before = clip.tracks.length;
 const tracks = clip.tracks.filter( ( t ) => t.name.endsWith( '.quaternion' ) || t.name === `${hip}.position` );
-const out = new THREE.AnimationClip( clip.name || 'Animation', clip.duration, tracks );
+
+// Unreal's FBX export appends one key, a copy of the last frame (a 4.1 s, 123-frame loop comes out
+// 4.133 s): looped, the pose holds for two frames at the seam, a visible hitch in a walk. Drop it.
+let duration = clip.duration;
+const last = ( t ) => t.times[ t.times.length - 1 ];
+const end = Math.max( ...tracks.map( last ) );
+const repeated = tracks.every( ( t ) => {
+
+	const n = t.times.length, size = t.getValueSize();
+	if ( n < 2 || last( t ) < end - 1e-4 ) return true;
+	for ( let i = 0; i < size; i ++ ) if ( Math.abs( t.values[ ( n - 1 ) * size + i ] - t.values[ ( n - 2 ) * size + i ] ) > 1e-4 ) return false;
+	return true;
+
+} );
+if ( repeated ) {
+
+	duration = Math.max( ...tracks.map( ( t ) => t.times.length > 1 && last( t ) >= end - 1e-4 ? t.times[ t.times.length - 2 ] : 0 ) );
+	for ( const t of tracks ) t.trim( 0, duration + 1e-6 );
+
+}
+
+const out = new THREE.AnimationClip( clip.name || 'Animation', duration, tracks );
 out.optimize();
 
 // a skin, so the bones come back as bones (an unskinned node with no children loads as a plain node)
