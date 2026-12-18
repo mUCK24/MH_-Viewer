@@ -897,3 +897,24 @@ roughness maps as WebP from the original GLBs. Head, eyes, hair, geometry and th
 
 6,081 MB against 6,065. The GPU holds WebP uncompressed: about 65 MB more per character with four 2048 maps, about
 290 MB more for Sales_Man. `prepare-pack.mjs check` wants KTX2 everywhere, so it fails on these files by design.
+
+## Review fixes (2026-12-16)
+
+The Embody review held 30 of the 120 submitted files (`Y:/Web_MH - WebP`, left as submitted). 29 revised ones are in
+`Y:/Web_MH - Revised`, same names; Female_Doctor had no visual request. Built by `Y:/MH_Build/tools/review/revise.mjs`
+(`JOBS` says what each gets), checked against the submitted files by `verify.mjs`.
+
+* **Skin through cloth** (11 files, `tuck.mjs`). Covered skin (480-845 vertices a head) takes the weights of the cloth over
+  it and is lowered, at most 8.3 mm. The joint sets stay as they were (8 influences where there were 8). Skin that
+  shows at rest and joins the neck opening must not move (`cover.mjs`): lowering it left a jagged edge on Pilot_F_2's
+  collar. 42 test poses with shoulder raises to 12 degrees: 6 files clean, 5 with at most 0.31 cm2 in a few poses.
+* **Hands darker than the face** (16 files, `bodyskin.mjs`). The outfit's skin is its own `BodySkin` material, toned to
+  the face per UV island, with the seams levelled. Scientist_F's ankles are as submitted.
+* **Pilot_F_1** was built from the 94-target Lite file; now 242. **Formal_ov_01**'s Blueprint has no lash groom: it wears
+  Eyelashes_S_Sparse, like Formal_M2. **Formal_M2**'s glasses hinges follow the head. **Myles**' occlusion shell is rewound.
+* **Waitress_02**: albedoGain 1.1 -> 1 and saturation 1.35 -> 0.95, Waitress_01's values.
+* **Police_F**'s pale shapes by the radio strap are the back light, not the texture: gone with that light off.
+* **roughnessFactor above 1** (265 materials, 94 files): 264 have the same factor in the source library. Not changed.
+* **StudentF_04** (2026-12-18). 1,384 strands on their way to the ponytail ran through the upper ears: lifted over the rim
+  (`earlift.mjs`), not cut, which would thin the ponytail; loose wisps on the ears are trimmed. The grey painted scalp
+  and its soft edge are replaced by skin carried in from around it (`scalp` in `headmap.mjs`).

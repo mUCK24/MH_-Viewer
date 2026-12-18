@@ -17,10 +17,10 @@ quality with **three.js r186 (WebGPURenderer + TSL node shaders)** and **Vite**:
 
 * Physically based studio lighting (procedural HDR softboxes + shadowed key light), GTAO / SSGI,
   screen-space contact shadows, bloom, TRAA, depth of field, tone mapping, colour grade.
-* Custom shaders: skin (`SkinMaterial`), eyes after Unreal's MetaHuman eye (`EyeMaterial`), and
+* Custom shaders: skin (`SkinMaterial`), eyes on generated eyeballs with a traced cornea (`EyeMaterial`), and
   **strand-based hair and eyebrows** (`hair/HairStrands.js`) converted from the characters' real
   Unreal grooms. The eyebrows follow the face's blendshapes.
-* Body idle animations (GLB converted from Unreal FBX exports, scripts/fbx2glb.mjs) retargeted by bone name (default: Unreal's MetaHuman idle,
+* Body idle animations and an in-place walk (GLB converted from Unreal FBX exports, scripts/fbx2glb.mjs) retargeted by bone name (default: Unreal's MetaHuman idle,
   body + synced face curves), facial expressions from MetaHuman
   morph targets, a settings panel (Look / Animation tabs) for every look parameter.
 
@@ -100,6 +100,9 @@ src/viewer/CharacterPack.js one-file characters: grooms, eye / teeth / blink map
                             (MH3DV_character_pack); ExportCharacter.js writes one for the loaded character
 src/viewer/materials/       CharacterMaterials (role classification + upgrades), SkinMaterial, EyeMaterial,
                             TeethMaterial, LashMaterial, ClothMaterial
+src/viewer/eyes/            generated eyeballs turned by the gaze (EyeGeometry, EyeRig), light focused by the cornea
+                            (EyeCaustics), tear line and lid outlines (TearLine, tearline.json)
+src/viewer/ShadowFilter.js  shadow filter whose noise changes every frame, so TRAA averages it out
 src/viewer/EyeMaps.js       per-character Unreal iris / sclera maps (Models/Eyes)
 src/viewer/TeethMaps.js     the common Unreal teeth / tongue maps (Models/Teeth/Common_Teeth_*), loaded once
 src/viewer/BlinkNormals.js  normal deltas for the blink morphs (closed lids), computed at load
@@ -107,6 +110,7 @@ src/viewer/AnimatedMaps.js  per-character Unreal blink colour map for closed lid
 src/viewer/hair/HairStrands.js  strand groom runtime (hair + eyebrows layers)
 src/viewer/Recorder.js      deterministic frame-by-frame MP4 capture of scripted shots (Video/README.md)
 scripts/                    offline groom tools (Node + Python), see GROOM_PIPELINE.md;
+                            bake-tearline.mjs binds Unreal's tear line mesh to the shared head (src/viewer/eyes/tearline.json);
                             strip-glb.mjs cuts a .glb to some meshes (test models, below);
                             fbx2glb.mjs converts an animation FBX to the compact GLB the viewer loads;
                             ktx2-textures.mjs converts a character's large textures to KTX2 (encoder

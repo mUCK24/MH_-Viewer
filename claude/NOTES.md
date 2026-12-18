@@ -44,6 +44,12 @@
   so `window.skinParams` no longer drives the materials and every tweak "does nothing". After
   editing a material module, restart the dev server (or check
   `performance.getEntriesByType( 'resource' )` for duplicate URLs) before judging a change.
+* **TSL branches**: a node first used inside one branch of `select()` / `If` gets its variable there and reads 0
+  elsewhere (it drew a black ring around the pupil). Use it before the branch (`node.toVar()`), or go without one.
+* **MRT blending** is set on the pass, not on a material's `mrtNode`: three blends only `output` by default, so a transparent
+  material overwrote `diffuseColor` and `sss`. PostFX gives both `MaterialBlending`.
+* **Shadow noise**: three's PCF filter turns its five taps by a noise that is fixed to the screen, which TRAA can't
+  average: a dotted pattern in wide penumbras. `ShadowFilter.js` moves the noise every frame (not for point lights).
 * **Max 8 vertex buffers** per pipeline in WebGPU. Skinned eyes already use 6; extra per-vertex
   data must be interleaved (`InterleavedBufferAttribute`).
 * **Shadow pass**: three's shadow override material copies `positionNode` and colour alpha, but not
@@ -93,6 +99,9 @@
 | Body | 5.7 ms | ≈ +0 (6.8k) | — | +0.0 |
 
 * Cost is overdraw in the pre-pass + lit pass; shadow casting adds ~0.1 ms.
+* Eyes (1280×960 canvas, quality Ultra, frame + GPU median, old shader → new): eye close-up Realestate 11.8 → 11.6 ms, Kioko
+  9.9 → 10.0, Formal OW F3 10.0 → 9.9; face view Realestate 10.9 → 10.5: no measurable cost. CPU 0.09 ms a frame. Loading: 67–76 ms
+  for the eyeballs, 5–7 ms for the tear line; whole repeat loads unchanged (2.4–2.7 s, with the settling frames).
 * CPU: hair update < 0.01 ms/frame; eyebrow blendshape update 0.4 ms in frames where weights
   change; loading the bob ~0.17 s, brows ~0.04 s, shader compile ~0.5 s.
 * Memory (WebGPU path): 12 bytes GPU per strand point → bob 23.3 MB (was 91.3 MB with per-vertex
@@ -193,8 +202,8 @@ time in a session the GPU wait is 1.0–1.7 s (the driver compiling the pipeline
 * Painted brows in the face textures stay under the strand brows.
 * Only one scalp groom + one facial groom per character at a time.
 * Eyes: 43 library characters have no MetaHuman in AS_MH, so no Unreal eye maps (`Models/Eyes`);
-  they use the 512² glTF eye texture (soft, darker iris). Both eyes use the left eye's maps. Sclera subsurface is a wrap, not
-  Unreal's screen-space eye profile. The shared config's iris recolour (Iris tint 1, `#7d501c`,
+  they use the 512² glTF eye texture (soft, darker iris). Both eyes use the left eye's maps. The tear line
+  needs the common head layout: Jesse and Saudi_Woman_3 have none. The shared config's iris recolour (Iris tint 1, `#7d501c`,
   Iris bright 0.78) was tuned on the old, darker 512² iris and reads amber on the brighter baked
   iris maps.
 * Morph normals: the exports carry none, and only the blinks get computed ones (BlinkNormals.js;

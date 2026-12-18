@@ -64,9 +64,9 @@ exception is facial strand hair (brows, beards, moustaches), which is alpha blen
 | Role | Name match | Material |
 | --- | --- | --- |
 | hidden | hide, proxy, collision | mesh hidden |
-| eyeOcclusion | occlusion, tearline | black multiply overlay |
+| eyeOcclusion | occlusion, tearline | multiply overlay; hidden where the tear line shades the eye (below) |
 | hairCard | lash, brow, hair, beard, goatee…; or a blend / mask material whose colour texture is `T_Hair_C`, `T_Facial_*` | cards: `HairCardMaterial` (below); lashes: `LashMaterial` (below); peach fuzz: MeshPhysical, alphaHash, double-sided |
-| eye | eye, iris, cornea, sclera | `EyeMaterial` (falls back to a clearcoat material) |
+| eye | eye, iris, cornea, sclera | `EyeMaterial` on a generated eyeball (falls back to a clearcoat material) |
 | mouth | teeth, tongue… | `TeethMaterial` (teeth / mouth atlas; below), else MeshPhysical |
 | skin | skin, head, face, body… | `SkinMaterial` |
 | surface | anything else | `ClothMaterial` (opaque / masked, non-metal, or an outfit atlas with a metallic map; below); metal or transparent: MeshPhysical |
@@ -158,28 +158,42 @@ packed file doesn't grow it; gltf-transform drops the extension, so pack after a
   roughness map drops the packed metalness map. Normal maps: `normalMapConvention()` correlates
   dR/dy with dG/dx (curl of a height field's normals; glTF ≈ −0.3, Unreal DirectX ≈ +0.8) and the
   green flip goes through `userData.baseNormalScale.y`, so the Normal slider keeps working.
-* **EyeMaterial** — MetaHuman eyes are plain spheres with a planar-projected texture (iris at UV
-  0.5,0.5, radius ≈ 0.152). `prepareEyeGeometry()` fits, per eyeball, centre / gaze axis / UV→eye
-  mapping and stores them as attributes (`tangent` = +u axis so it is skinned; interleaved
-  `eyeCoord`/`eyeUVCenter`/`eyeUVMap`). The shader rebuilds the eye frame, refracts the view ray
-  (IoR 1.41) onto a recessed iris plane, remaps the pupil, adds limbal ring, pupil colour and iris
-  recolouring. Shading follows Unreal's MetaHuman eye (`M_eye_eyeball_unified` at High / Epic + the
-  Eye shading model's EyeBxDF), read from the material graph and its MetaHuman preset instance:
-  - one GGX lobe (F0 ≈ 0.028, `corneaRoughness`, Unreal's 0.075) on the smooth cornea / the sclera
-    normal map, no separate iris specular and no clear coat;
-  - iris diffuse = N·L on the iris normal (plane, slightly cupped, + the baked iris normal map) ×
-    the caustic lobe `0.8 + 0.2 (p + 1) · sat(causticN·L)^p`, `p = mix(12, 1, irisNoL)`, the
-    caustic normal leaning from the iris plane to −N with `pow(r / CorneaSize · 0.15, 0.35)`
-    (`EyeLightingModel`, iris / caustic normals and the iris mask are handed over like the skin's
-    specular occlusion);
-  - "caustics compensation": iris albedo × up to 2.5 by a Fresnel (exponent 2.25) on a cupped
-    normal, so the iris brightens where the cornea is seen edge-on;
-  - sclera: Lambert + energy-normalised wrap (`scleraScatter`, Unreal's Transmission Spread 0.12);
-  - masks as Unreal's `MF_circularMask` (Cornea Size 0.165, iris mask −0.01 / softness 0.0628,
-    cornea softness 0.055) when the baked maps are used; a crisp edge at the painted limbus otherwise.
-  Unreal's "fake AO" (`T_Shared_Eye_AO`) is its Low / Medium path only (`UseSimpleShading` off at
-  High / Epic), so it is not used. Iris normal-map frame on the iris plane = the inverse of the eye
-  → uv map (`d(xy)/du`, `d(xy)/dv`); Unreal's normal maps stay DirectX (green = +v).
+* **Eyeballs** (`src/viewer/eyes/`) — the files hold 386 vertices an eye, whose normals never turn (the gaze is a
+  set of linear morph targets with positions only). `EyeRig.replace()` swaps them for generated ones:
+  - `EyeGeometry.js` measures each eyeball (centre, gaze axis F, +u axis U, uv mapping, what every morph does) and
+    builds a smooth one with the same silhouette: a spline-fitted sclera and a conic cornea, which agrees with the
+    measured human cornea (Chiang & Burley 2018) to ~0.1 mm. ≤ 0.08 mm from the original, 5,821 vertices an eye;
+  - eye space = U, V = F × U, F; mm; the origin is the corneal apex (z ≤ 0 inside). Attributes: `tangent` = U (so it is
+    skinned) and the interleaved `eyeCoord` / `eyeNormal` / `eyeUVCenter` / `eyeUVMap` / `eyeIndex`;
+  - each eyeball has its own bone (`viewerEye0` …) under the head's. `EyeRig.update()` turns it by weight × angle: at full
+    weight the gaze targets are exact rotations, half way the linear ones shrink the eye by up to 1 mm. All eyeballs of a
+    character share one `Skeleton` (meshes with the same compiled shader must: the skinning's history is per skeleton);
+  - not skinned: `prepareEyeGeometry()` puts the same attributes on the file's mesh; not an eyeball: `simpleEyeMaterial`.
+* **EyeMaterial** — everything below the surface is worked out per pixel in eye space:
+  - the view ray is refracted at the real cornea (IoR 1.336) and followed to the iris, a shallow cone 3.735 mm below
+    the apex (`irisRecess` scales it), then through the iris' relief (8 steps; bright fibres stand proud, `irisRelief`);
+  - light on the iris comes from a table traced through the cornea (`eyes/EyeCaustics.js`, 48 × 24 × 24 half floats, ~40 ms
+    once): the crescent opposite the light, light caught from the side, the dark near side (`irisFocus`; 0 = plain
+    N·L). The iris normal map is lit with the refracted light, with three short shadow steps along the relief;
+  - limbal arc (Chiang & Burley): light from the side glows on the opposite limbus (`limbalArc`);
+  - one GGX lobe (F0 ≈ 0.028; `corneaRoughness` / `scleraRoughness`), no separate iris specular, no clear coat;
+  - sclera: its irradiance goes through the skin's screen-space scattering (the `sss` target), `scleraSoft` of it: the
+    scatter adds (blurred − sharp) × the `diffuseColor` target, so the eye writes a scaled albedo there. With the pass off
+    an energy-normalised wrap (`scleraScatter`) stands in;
+  - lids: `lidUniforms` holds both lids' outlines in lid space (mm) and the matrix from eye space. Near a margin the
+    ambient light falls off (3 mm under the upper lid, 1.5 mm at the lower), and reflections whose ray runs into a
+    lid or its lashes are dropped (`lidShade`);
+  - masks as Unreal's `MF_circularMask` with the baked maps, a crisp edge at the painted limbus otherwise. The iris
+    normal-map frame is the inverse of the eye → uv map; Unreal's normal maps stay DirectX (green = +v).
+  `scleraLevel` replaced `scleraBrightness`, and `irisRecess` / `irisFocus` replaced `irisDepth` / `caustic` / `causticBoost`: values
+  saved for the older shader (settings, character files) are ignored instead of misread.
+* **Tear line** (`eyes/TearLine.js`) — the wet strip along both lid margins and over the inner corner. The exports lack
+  Unreal's `eyeEdge` mesh; `scripts/bake-tearline.mjs` bound the 268 vertices of CineFemale01's to the head mesh
+  (`eyes/tearline.json`: head triangle, barycentrics, offset in the triangle's frame). 125 of the 127 groom characters have
+  that head layout (12,227 vertices, checked by count and a few uvs); Jesse and Saudi_Woman_3 don't. Every frame the strip is
+  rebuilt on the CPU from ~300 head vertices and the active morph targets (with the rig 0.09 ms), its normals bent into
+  a meniscus, and the lids' outlines are taken from its margin. It replaces the file's occlusion shell
+  (`userData.standardOnly`: shown in the three.js mode only); heads without the layout keep the shell.
 * **KTX2 maps** — the eye, blink, teeth and swapped head maps all load through `HeadMaps.loadMapTexture`:
   an image is decoded with `createImageBitmap`; a `.ktx2` (by URL or File name) goes through the
   character's KTX2Loader, which `Character.load` hands to `setKtx2Loader` once it knows the renderer.
@@ -387,6 +401,13 @@ Idle.glb` + `FaceAnimations/MetaHuman Idle.json`, Unreal's `Technical_Loops/Idle
 `sync: true`, which takes its time from the body action (scaled to its length), so speed, pause, loop
 and the timeline are the body's; another body clip stops it. It's the default idle
 (`DEFAULTS.idleAnimation`).
+
+**Walk:** `Animations/Walk.glb` is `FTN_N_Walk_F` (female, normal weight, 4.1 s = 4 gait cycles, about
+1.37 m/s) from the Convai SDK plugin's `MetaHumans/Animations/Motions2/FT/Walk` in the
+`Said_AvatarStudio_HQ_UE57` project (`metahuman_base_skel`). It is a root-motion walk, but the character
+walks **in place**: `fbx2glb.mjs` keeps only the pelvis translation, which has no forward drift,
+and drops the root bone's. In place, the stance foot slides back at the walk speed like a treadmill.
+There is no face animation for it: the face idle (blinks, saccades) runs on top when it is on.
 
 ## Shared config (`src/viewer/Settings.js`)
 
