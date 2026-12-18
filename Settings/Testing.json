@@ -166,6 +166,24 @@
 		"density": 0.96,
 		"lod": true,
 		"followMorphs": false,
+		"followGuides": true,
+		"simulate": true,
+		"sim": {
+			"substeps": 3,
+			"iterations": 4,
+			"gravity": 8.6,
+			"keepShape": 1,
+			"drag": 0.94,
+			"stretch": 1,
+			"bendRoot": 0.9,
+			"bendTip": 0.3,
+			"damping": 0.27,
+			"motionScale": 1,
+			"collision": true,
+			"thickness": 0.003,
+			"friction": 0.5,
+			"resetDistance": 0.5
+		},
 		"color": "#522f1e",
 		"tipColor": "#72503c",
 		"tipBlend": 0.57,
@@ -230,7 +248,21 @@
 		"shine": 0.02
 	},
 	"cards": {
-		"hair": null,
+		"hair": {
+			"melanin": 0.8,
+			"redness": 0,
+			"clipLayer": true,
+			"blendLayer": true,
+			"colorSource": 0,
+			"tint": "#ffffff",
+			"brightness": 1,
+			"shine": 0.55,
+			"specular": 0.08,
+			"jitter": 0.4,
+			"volume": 0.6,
+			"clip": 0.4258674681186676,
+			"coverage": 1
+		},
 		"facial": null
 	},
 	"post": {
@@ -267,5 +299,5 @@
 			"clip": null
 		}
 	},
-	"savedAt": "2026-12-10T07:10:51.225Z"
+	"savedAt": "2026-12-17T07:23:06.647Z"
 }
