@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
+import { float, mrt, texture, vec3, vec4 } from 'three/tsl';
 import { SkinMaterial, skinInfo } from './SkinMaterial.js';
-import { EyeMaterial, prepareEyeGeometry } from './EyeMaterial.js';
+import { EyeMaterial } from './EyeMaterial.js';
+import { prepareEyeGeometry } from '../eyes/EyeGeometry.js';
 import { buildHairCardMaterial, addClipLayers } from '../hair/HairCards.js';
 import { ClothMaterial } from './ClothMaterial.js';
 import { TeethMaterial, bindMouthCavity } from './TeethMaterial.js';
@@ -232,7 +234,7 @@ function buildMaterial( role, src, geometry = null ) {
 
 		case 'eye': {
 
-			// refracting cornea + recessed iris (needs prepareEyeGeometry, see upgradeCharacter)
+			// refracting cornea + recessed iris, on a generated eyeball (see upgradeCharacter)
 			const m = new EyeMaterial( p );
 			m.roughnessMap = null;
 			m.side = THREE.FrontSide;
@@ -243,15 +245,16 @@ function buildMaterial( role, src, geometry = null ) {
 
 		case 'eyeOcclusion': {
 
-			// Soft darkening around the eye socket; multiplies what is behind it.
-			const m = new THREE.MeshBasicNodeMaterial( {
-				name: src.name,
-				map: src.map,
-				color: 0x000000,
-				transparent: true,
-				opacity: Math.min( src.opacity ?? 1, 1 ),
-				depthWrite: false
-			} );
+			// Soft darkening around the eye socket: multiplies what is behind it, the light the skin scatter
+			// pass works on as well. Only for heads without lid outlines (eyes/TearLine.js)
+			const m = new THREE.MeshBasicNodeMaterial( { name: src.name, transparent: true, depthWrite: false } );
+			const shade = ( src.map ? texture( src.map ).a : float( 1 ) ).mul( Math.min( src.opacity ?? 1, 1 ) ).oneMinus();
+			m.colorNode = vec3( shade );
+			m.blending = THREE.CustomBlending;
+			m.blendSrc = m.blendSrcAlpha = THREE.ZeroFactor;
+			m.blendDst = THREE.SrcColorFactor;
+			m.blendDstAlpha = THREE.OneFactor;
+			m.mrtNode = mrt( { diffuseColor: vec4( 1 ), sss: vec4( vec3( shade ), 1 ) } );
 			return m;
 
 		}
@@ -343,8 +346,9 @@ function buildMaterial( role, src, geometry = null ) {
  * Upgrades all meshes of a loaded character in place.
  * Returns a summary { byRole, materials } for the UI.
  */
-export function upgradeCharacter( root, { maxAnisotropy = 8 } = {} ) {
+export function upgradeCharacter( root, { maxAnisotropy = 8, eyeRig = null } = {} ) {
 
+	const eyeMeshes = [];
 	const cache = new Map();
 	const byRole = {};
 	const materials = [];
@@ -397,12 +401,7 @@ export function upgradeCharacter( root, { maxAnisotropy = 8 } = {} ) {
 		}
 
 		obj.material = mat;
-		if ( mat.isEyeMaterial && ! prepareEyeGeometry( geo ) ) {
-
-			obj.material = mat.userData.fallback;
-			obj.material.userData.role = role;
-
-		}
+		if ( mat.isEyeMaterial ) eyeMeshes.push( obj );
 		obj.userData.role = role;
 		// eyelashes are too fine for the shadow map: their shadow only shows up as dark streaks on the
 		// eyes and lids
@@ -413,6 +412,30 @@ export function upgradeCharacter( root, { maxAnisotropy = 8 } = {} ) {
 		if ( obj.isSkinnedMesh || obj.morphTargetInfluences ) obj.frustumCulled = false;
 		// the blend layer of hair cards is translucent: the clip layer casts the shadow
 		if ( mat.isHairCardMaterial && mat.blend ) obj.castShadow = false;
+
+	} );
+
+	// the file's eyeballs give way to generated ones that turn with the gaze (eyes/EyeRig.js); those that
+	// can't be replaced keep their mesh, or a plain material when they don't look like eyeballs
+	for ( const obj of eyeMeshes ) {
+
+		const eyeball = eyeRig?.replace( obj );
+		if ( eyeball ) gltfMaterials.set( eyeball, gltfMaterials.get( obj ) );
+		else if ( ! prepareEyeGeometry( obj.geometry ) ) {
+
+			const { fallback } = obj.material.userData, { role } = obj.userData;
+			obj.material = fallback;
+			obj.material.userData.role = role;
+
+		}
+
+	}
+
+	if ( eyeRig?.addLids( root ) ) root.traverse( ( o ) => {
+
+		if ( o.userData.role !== 'eyeOcclusion' ) return;
+		o.userData.standardOnly = true;
+		o.visible = false;
 
 	} );
 

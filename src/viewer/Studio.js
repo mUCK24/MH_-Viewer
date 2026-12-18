@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { screenUV, uniform, vec2, vec3, mix, smoothstep, positionLocal } from 'three/tsl';
+import { temporalShadowFilter } from './ShadowFilter.js';
 
 /**
  * Photographic studio: a procedural HDR environment made of soft boxes (rendered once
@@ -456,6 +457,7 @@ export class Studio {
 		light.shadow.mapSize.set( s, s );
 		light.shadow.bias = light.isDirectionalLight ? - 0.00015 : - 0.0002;
 		light.shadow.normalBias = 0.01;
+		if ( ! light.isPointLight ) light.shadow.filterNode = temporalShadowFilter;
 
 	}
 

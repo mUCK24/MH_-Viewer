@@ -732,7 +732,8 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 			headMapsSection(),
 
 			section( 'Eyes',
-				slider( 'Iris depth', { min: 0, max: 0.4, value: eyeParams.irisDepth.value, onInput: ( v ) => eyeParams.irisDepth.value = v } ),
+				slider( 'Iris depth', { min: 0.4, max: 1.4, value: eyeParams.irisRecess.value, format: ( v ) => v.toFixed( 2 ) + '×', onInput: ( v ) => eyeParams.irisRecess.value = v } ), // 1 = anatomical
+				slider( 'Iris relief', { min: 0, max: 1, value: eyeParams.irisRelief.value, onInput: ( v ) => eyeParams.irisRelief.value = v } ),
 				slider( 'Pupil', { min: 0.4, max: 2.2, value: eyeParams.pupilScale.value, format: ( v ) => v.toFixed( 2 ) + '×', onInput: ( v ) => eyeParams.pupilScale.value = v } ),
 				colorRow( 'Pupil colour', eyeParams.pupilColor.value, ( v ) => eyeParams.pupilColor.value.set( v ) ),
 				colorRow( 'Iris colour', eyeParams.irisColor.value, ( v ) => {
@@ -749,13 +750,17 @@ export function buildPanel( el, viewer, { models, animations, faceAnimations = [
 				} ),
 				irisTintRow,
 				slider( 'Iris bright', { min: 0.3, max: 2.5, value: eyeParams.irisBrightness.value, onInput: ( v ) => eyeParams.irisBrightness.value = v } ),
-				slider( 'Sclera bright', { min: 0.5, max: 1.6, value: eyeParams.scleraBrightness.value, onInput: ( v ) => eyeParams.scleraBrightness.value = v } ),
+				slider( 'Sclera bright', { min: 0.5, max: 1.6, value: eyeParams.scleraLevel.value, onInput: ( v ) => eyeParams.scleraLevel.value = v } ),
 				slider( 'Limbal ring', { min: 0, max: 1, value: eyeParams.limbus.value, onInput: ( v ) => eyeParams.limbus.value = v } ),
-				slider( 'Iris caustic', { min: 0, max: 1, value: eyeParams.caustic.value, onInput: ( v ) => eyeParams.caustic.value = v } ),
-				// Unreal's caustics compensation: iris albedo multiplier where the cornea is seen edge-on
-				slider( 'Caustic boost', { min: 1, max: 4, value: eyeParams.causticBoost.value, onInput: ( v ) => eyeParams.causticBoost.value = v } ),
+				// light focused on the iris by the cornea, and piped around to the far side of the limbus
+				slider( 'Iris focus', { min: 0, max: 1, value: eyeParams.irisFocus.value, onInput: ( v ) => eyeParams.irisFocus.value = v } ),
+				slider( 'Limbal glow', { min: 0, max: 1, value: eyeParams.limbalArc.value, onInput: ( v ) => eyeParams.limbalArc.value = v } ),
+				slider( 'Sclera soft', { min: 0, max: 1, value: eyeParams.scleraSoft.value, onInput: ( v ) => eyeParams.scleraSoft.value = v } ),
 				slider( 'Sclera scatter', { min: 0, max: 0.5, value: eyeParams.scleraScatter.value, onInput: ( v ) => eyeParams.scleraScatter.value = v } ),
 				slider( 'Cornea gloss', { min: 0, max: 1, value: 1 - eyeParams.corneaRoughness.value / 0.3, onInput: ( v ) => eyeParams.corneaRoughness.value = ( 1 - v ) * 0.3 } ),
+				slider( 'Lid shading', { min: 0, max: 1, value: eyeParams.lidShade.value, onInput: ( v ) => eyeParams.lidShade.value = v } ),
+				slider( 'Tear line', { min: 0, max: 2, value: eyeParams.tearLine.value, onInput: ( v ) => eyeParams.tearLine.value = v } ),
+				slider( 'Sclera gloss', { min: 0, max: 1, value: 1 - eyeParams.scleraRoughness.value / 0.5, onInput: ( v ) => eyeParams.scleraRoughness.value = ( 1 - v ) * 0.5 } ),
 				toggle( 'Refraction', { value: eyeParams.refraction.value > 0.5, onChange: ( v ) => eyeParams.refraction.value = v ? 1 : 0 } ),
 				// Unreal's 2k iris / sclera maps (Models/Eyes) instead of the glTF's eye texture, where the character has them
 				toggle( 'Unreal eye maps', { value: eyeParams.bakedMaps.value > 0.5, onChange: ( v ) => eyeParams.bakedMaps.value = v ? 1 : 0 } )

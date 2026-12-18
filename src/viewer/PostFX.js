@@ -96,7 +96,10 @@ export class PostFX {
 		scenePass.name = 'Scene';
 		// sss: skin diffuse irradiance + view z (SkinMaterial's mrtNode). Everything else writes alpha 1,
 		// so blended hair / cloth fully replaces the skin under it (blending uses the target's own alpha)
-		scenePass.setMRT( mrt( { output, diffuseColor, sss: vec4( 0, 0, 0, 1 ) } ) );
+		const targets = mrt( { output, diffuseColor, sss: vec4( 0, 0, 0, 1 ) } );
+		// three blends only `output` unless told: transparent materials blend into the others the same way
+		for ( const name of [ 'diffuseColor', 'sss' ] ) targets.setBlendMode( name, new THREE.BlendMode( THREE.MaterialBlending ) );
+		scenePass.setMRT( targets );
 		scenePass.getTexture( 'diffuseColor' ).type = THREE.UnsignedByteType;
 		this.scenePass = scenePass;
 

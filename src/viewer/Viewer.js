@@ -388,6 +388,9 @@ export class Viewer {
 		this.character.root.traverse( ( o ) => {
 
 			if ( ! o.isMesh || ! this.originalMaterials.has( o ) ) return;
+			// parts the viewer adds (tear line), and parts of the file it replaces (the eyes' occlusion shell)
+			if ( o.userData.litOnly ) o.visible = mode === 'lit';
+			if ( o.userData.standardOnly ) o.visible = mode === 'standard';
 			const orig = this.originalMaterials.get( o );
 			if ( mode === 'lit' ) {
 

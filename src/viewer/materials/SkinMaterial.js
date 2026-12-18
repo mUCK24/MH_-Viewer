@@ -76,9 +76,10 @@ export const skinScreenScatter = uniform( 0 );
 
 /**
  * Diffuse irradiance of the skin (diffuse light / albedo), assigned by the lighting model and
- * written to the scene pass' `sss` target. One shared node, so both refer to the same variable.
+ * written to the scene pass' `sss` target. One shared node, so both refer to the same variable
+ * (EyeMaterial's sclera goes the same way).
  */
-const skinIrradiance = property( 'vec3', 'skinIrradiance' );
+export const skinIrradiance = property( 'vec3', 'skinIrradiance' );
 
 /** Average roughness of the loaded skin's roughness map (glTF G channel); set on load. */
 export const skinInfo = { textureRoughness: 0.6 };

@@ -7,6 +7,7 @@ import { upgradeCharacter } from './materials/CharacterMaterials.js';
 import { DEFAULTS } from './defaults.js';
 import { HeadMaps, setKtx2Loader } from './HeadMaps.js';
 import { addBlinkNormals } from './BlinkNormals.js';
+import { EyeRig } from './eyes/EyeRig.js';
 import { retargetClip } from './Retarget.js';
 import { prepareMultiInfluence, installMultiInfluenceSkinning } from './skinning/MultiInfluenceSkinning.js';
 import { readPack } from './CharacterPack.js';
@@ -94,7 +95,8 @@ export class Character {
 
 		} );
 
-		const summary = upgradeCharacter( root, { maxAnisotropy: this.renderer.getMaxAnisotropy?.() ?? 8 } );
+		this.eyeRig = new EyeRig(); // generated eyeballs, posed in update()
+		const summary = upgradeCharacter( root, { maxAnisotropy: this.renderer.getMaxAnisotropy?.() ?? 8, eyeRig: this.eyeRig } );
 		// normals for the blink morphs (the exports have none): closed lids otherwise shade dark
 		root.traverse( ( o ) => o.isMesh && o.material?.isSkinMaterial && addBlinkNormals( o ) );
 
@@ -517,6 +519,7 @@ export class Character {
 		if ( this.alive && this.morphMeshes.length ) this._idleFace( dt, t, frame );
 		this._faceAnimation( dt, frame );
 		for ( const [ key, v ] of Object.entries( frame ) ) this._applyMorph( key, v );
+		this.eyeRig.update( this.morphMeshes[ 0 ] );
 
 		if ( ! this.action ) {
 
@@ -714,6 +717,7 @@ export class Character {
 	dispose() {
 
 		if ( ! this.root ) return;
+		this.eyeRig?.dispose();
 		this._headMaps?.dispose();
 		this._headMaps = null;
 		this.root.removeFromParent();

@@ -1,48 +1,54 @@
 import * as THREE from 'three/webgpu';
 import { PhysicalLightingModel } from 'three/webgpu';
 import {
-	attribute, uniform, texture, uv, vec2, vec3, float, mix, smoothstep, cross, refract, select, luminance,
-	normalViewGeometry, normalView, positionView, positionViewDirection, tangentView,
-	BRDF_GGX, BRDF_Lambert, F_Schlick, diffuseContribution, specularColorBlended, roughness
+	Fn, Loop, If, Break, attribute, uniform, texture, texture3D, uv, vec2, vec3, vec4, float, mix, smoothstep, cross, refract, select, luminance,
+	normalViewGeometry, normalView, positionView, positionViewDirection, tangentView, mrt, varying,
+	diffuseColor, BRDF_GGX, BRDF_Lambert, F_Schlick, diffuseContribution, specularColorBlended, roughness
 } from 'three/tsl';
+import { skinIrradiance, skinParams, skinScreenScatter } from './SkinMaterial.js';
+import { CORNEA_UV } from '../eyes/EyeGeometry.js';
+import { LID_REACH, LID_SAMPLES, lidUniforms, tearParams } from '../eyes/TearLine.js';
+import { irisLightTexture, IRIS_DEPTH, IRIS_DOME, IRIS_RADIUS, CORNEA_EDGE, MAX_ANGLE, IOR } from '../eyes/EyeCaustics.js';
 
 /**
- * Eye shading after Unreal's MetaHuman eye (M_eye_eyeball_unified + the Eye shading model), for
- * MetaHuman eyes: a sphere with a planar-projected texture (iris centred in UV space, radius ≈ 0.15).
+ * Eye shading for the generated eyeballs (eyes/EyeGeometry.js, posed by eyes/EyeRig.js). Everything
+ * below the surface is worked out per pixel in eye space (mm, corneal apex at the origin, z = gaze):
  *
- * - Cornea refraction: the view ray is refracted at the eyeball surface (Unreal's IoR 1.41) and
- *   intersected with a recessed iris plane; the iris is sampled where the refracted ray lands, so
- *   it sits *inside* the eye and shifts with parallax.
- * - One wet specular lobe for the cornea and the sclera's tear film (GGX, F0 ≈ 0.028, Unreal's
- *   "Cornea Roughness"), on the smooth cornea / the sclera normal map. The iris has none of its own.
- * - Iris lighting as in Unreal's EyeBxDF: N·L on the (slightly cupped) iris normal times a caustic
- *   lobe around the "caustic normal", which leans from the iris plane towards the inside of the
- *   cornea with distance from the pupil: light from one side focuses on the opposite side of the
- *   iris (the crescent). "Caustics compensation" brightens the iris where the cornea is seen at a
- *   grazing angle. (Unreal's "fake AO" darkening is its Low / Medium quality path only: not used.)
- * - Sclera: Lambert plus light wrapped past the terminator (it is translucent; Unreal blurs it with
- *   the eye subsurface profile).
- * - Unreal's baked eye maps (Models/Eyes, EyeMaps.js): a 2k iris colour / normal map that the iris
- *   alone fills, and the sclera colour / normal. Without them the glTF's single eye texture (512²
- *   in the exports) is used, iris sampled at the refracted UV.
- * - Pupil dilation (radial remap), pupil and iris recolouring, limbal ring, brightness controls.
+ * - The view ray is refracted at the real corneal surface and followed to the iris, a shallow cone at
+ *   its anatomical depth, then through the iris' own relief (bright fibres stand proud of the dark
+ *   crypts), so the fibres shift against each other and the pupil sits in front of nothing.
+ * - Light on the iris comes from a table traced through the cornea (eyes/EyeCaustics.js): the crescent
+ *   opposite the light, the light caught from the side, the dark near side. The baked iris normal map and
+ *   short shadows along the relief add the fibres.
+ * - One wet GGX lobe for the cornea (F0 ≈ 0.028) and a duller one for the sclera's bumpy tear film.
+ * - Sclera: its diffuse irradiance goes through the skin's screen-space scattering (SkinScatter.js), so
+ *   the lids' and lashes' shadows on it are soft; without that pass a light wrap stands in.
+ * - Limbal arc (Chiang & Burley 2018): light entering one side of the limbus is piped through the cornea
+ *   and lights up the opposite side.
+ * - Lids: their outline is known in eye space (eyes/TearLine.js). Near it the eye gets less ambient light,
+ *   and where the reflected ray runs into a lid or its lashes there is no reflection of the room.
+ * - Unreal's baked eye maps (Models/Eyes, EyeMaps.js): a 2k iris colour / normal map that the iris alone
+ *   fills, and the sclera colour / normal. Without them the glTF's single eye texture is used.
  *
- * Geometry is preprocessed once (prepareEyeGeometry): every eyeball gets a constant frame
- * (U = +u direction, stored as the skinned `tangent`, so it follows the eye bones), unit-sphere
- * eye coordinates and the eye -> UV mapping. Parameters are shared uniforms for the UI.
+ * Parameters are shared uniforms for the UI.
  */
 export const eyeParams = {
-	irisDepth: uniform( 0.16 ), // iris plane below the limbus, in eyeball radii
+	irisRecess: uniform( 1.0 ), // iris depth below the cornea, 1 = anatomical
+	irisRelief: uniform( 0.5 ), // height of the iris' fibres (1 = 0.6 mm)
 	pupilScale: uniform( 1.0 ), // 1 = as painted
 	irisBrightness: uniform( 1.0 ),
-	scleraBrightness: uniform( 1.0 ),
+	scleraLevel: uniform( 0.85 ), // sclera brightness ("scleraBrightness" in older settings: made for another shader, ignored)
 	limbus: uniform( 0.35 ), // limbal ring darkening
-	caustic: uniform( 1.0 ), // iris caustic lobe (0 = plain N·L on the iris)
-	causticBoost: uniform( 2.5 ), // Unreal's caustics compensation: iris albedo × this at grazing angles
-	scleraScatter: uniform( 0.12 ), // sclera light wrap (Unreal: Sclera Transmission Spread)
-	corneaRoughness: uniform( 0.075 ), // Unreal's Cornea Roughness (cornea and wet sclera)
-	irisUVRadius: uniform( 0.152 ), // MetaHuman default ~0.15
-	pupilUVRadius: uniform( 0.043 ), // painted pupil of the glTF eye texture
+	irisFocus: uniform( 1.0 ), // light focused by the cornea (0 = plain N·L on the iris)
+	limbalArc: uniform( 0.5 ), // light piped to the far side of the limbus
+	scleraScatter: uniform( 0.12 ), // sclera light wrap where the screen-space scattering is off
+	scleraSoft: uniform( 0.5 ), // how much the screen-space scattering does to the sclera (1 = as much as to skin)
+	corneaRoughness: uniform( 0.075 ), // Unreal's Cornea Roughness
+	scleraRoughness: uniform( 0.16 ),
+	lidShade: uniform( 1.0 ), // light and reflections the lids keep from the eye
+	tearLine: tearParams.wetness, // reflections of the wet lid margins and inner corner (eyes/TearLine.js)
+	irisUVRadius: uniform( 0.152 ), // painted iris of the glTF eye texture
+	pupilUVRadius: uniform( 0.043 ), // its painted pupil
 	refraction: uniform( 1.0 ), // 0 disables the refraction (debug / comparison)
 	bakedMaps: uniform( 1.0 ), // 1 = Unreal's baked eye maps where the character has them
 	pupilColor: uniform( new THREE.Color( '#050403' ) ), // painted pupils are near black
@@ -63,150 +69,10 @@ export function resetEyeLook() {
 
 }
 
-/**
- * Adds `tangent` (per-eye +u axis), `eyeCoord` (unit-sphere coordinates in the eye frame:
- * x along U, y along V = F × U, z along the gaze axis F) and `eyeUVMap` / `eyeUVCenter`
- * (uv = centre + M · xy) to an eye geometry holding one or two eyeballs. Returns false when the
- * geometry doesn't look like eyeballs (the caller keeps a simpler material then).
- */
-export function prepareEyeGeometry( geometry ) {
-
-	const pos = geometry.attributes.position, uvs = geometry.attributes.uv;
-	if ( ! pos || ! uvs ) return false;
-	const n = pos.count;
-
-	// split into eyeballs by the side of the x axis they sit on
-	let cx = 0;
-	for ( let i = 0; i < n; i ++ ) cx += pos.getX( i ) / n;
-	const groups = [ [], [] ];
-	for ( let i = 0; i < n; i ++ ) groups[ pos.getX( i ) < cx ? 0 : 1 ].push( i );
-	// some exports hold one eyeball per mesh: the two halves then touch at the centre instead of
-	// being an eye width apart, and splitting them gives each half its own (wrong) iris
-	const span = ( ids ) => ids.reduce( ( [ lo, hi ], i ) => [ Math.min( lo, pos.getX( i ) ), Math.max( hi, pos.getX( i ) ) ], [ Infinity, - Infinity ] );
-	const [ , leftMax ] = span( groups[ 0 ] ), [ rightMin, rightMax ] = span( groups[ 1 ] );
-	const separate = rightMin - leftMax > 0.25 * ( rightMax - rightMin );
-	const eyes = ( separate ? groups : [ groups[ 0 ].concat( groups[ 1 ] ) ] ).filter( ( g ) => g.length > 16 );
-	if ( ! eyes.length ) return false;
-
-	const tangent = new Float32Array( n * 4 );
-	const coord = new Float32Array( n * 3 );
-	const uvMap = new Float32Array( n * 4 );
-	const uvCenter = new Float32Array( n * 2 );
-	const p = new THREE.Vector3();
-
-	for ( const ids of eyes ) {
-
-		const box = new THREE.Box3();
-		for ( const i of ids ) box.expandByPoint( p.fromBufferAttribute( pos, i ) );
-		const c = box.getCenter( new THREE.Vector3() );
-		let R = 0;
-		for ( const i of ids ) R += p.fromBufferAttribute( pos, i ).distanceTo( c ) / ids.length;
-
-		// least-squares fit uv ≈ uv0 + A (p - c) over the front of the eye (the planar-projected part)
-		const front = ids.filter( ( i ) => Math.hypot( uvs.getX( i ) - 0.5, uvs.getY( i ) - 0.5 ) < 0.35 );
-		const fit = ( channel ) => solveAffine( front.map( ( i ) => [ pos.getX( i ) - c.x, pos.getY( i ) - c.y, pos.getZ( i ) - c.z, channel === 0 ? uvs.getX( i ) : uvs.getY( i ) ] ) );
-		const fu = fit( 0 ), fv = fit( 1 );
-		if ( ! fu || ! fv ) return false;
-		const au = new THREE.Vector3( fu[ 0 ], fu[ 1 ], fu[ 2 ] ), av = new THREE.Vector3( fv[ 0 ], fv[ 1 ], fv[ 2 ] );
-
-		// gaze axis: perpendicular to both uv gradients, pointing at the iris (uv ≈ centre)
-		const F = new THREE.Vector3().crossVectors( au, av ).normalize();
-		let pole = - 1, best = Infinity;
-		for ( const i of ids ) {
-
-			const d = Math.hypot( uvs.getX( i ) - fu[ 3 ], uvs.getY( i ) - fv[ 3 ] );
-			if ( d < best ) {
-
-				best = d;
-				pole = i;
-
-			}
-
-		}
-
-		if ( p.fromBufferAttribute( pos, pole ).sub( c ).dot( F ) < 0 ) F.negate();
-		const U = au.clone().addScaledVector( F, - au.dot( F ) ).normalize();
-		const V = new THREE.Vector3().crossVectors( F, U );
-		// uv = uv0 + A (p - c), p - c = R (x U + y V + z F)  ->  M (2x2) on (x, y)
-		const M = [ R * au.dot( U ), R * au.dot( V ), R * av.dot( U ), R * av.dot( V ) ];
-
-		for ( const i of ids ) {
-
-			p.fromBufferAttribute( pos, i ).sub( c ).divideScalar( R );
-			tangent.set( [ U.x, U.y, U.z, 1 ], i * 4 );
-			coord.set( [ p.dot( U ), p.dot( V ), p.dot( F ) ], i * 3 );
-			uvMap.set( M, i * 4 );
-			uvCenter.set( [ fu[ 3 ], fv[ 3 ] ], i * 2 );
-
-		}
-
-	}
-
-	geometry.setAttribute( 'tangent', new THREE.BufferAttribute( tangent, 4 ) );
-	// one interleaved vertex buffer for the eye data (WebGPU allows 8 buffers; skinned eyes already use 6)
-	const STRIDE = 9;
-	const packed = new Float32Array( n * STRIDE );
-	for ( let i = 0; i < n; i ++ ) {
-
-		packed.set( coord.subarray( i * 3, i * 3 + 3 ), i * STRIDE );
-		packed.set( uvCenter.subarray( i * 2, i * 2 + 2 ), i * STRIDE + 3 );
-		packed.set( uvMap.subarray( i * 4, i * 4 + 4 ), i * STRIDE + 5 );
-
-	}
-
-	const ib = new THREE.InterleavedBuffer( packed, STRIDE );
-	geometry.setAttribute( 'eyeCoord', new THREE.InterleavedBufferAttribute( ib, 3, 0 ) );
-	geometry.setAttribute( 'eyeUVCenter', new THREE.InterleavedBufferAttribute( ib, 2, 3 ) );
-	geometry.setAttribute( 'eyeUVMap', new THREE.InterleavedBufferAttribute( ib, 4, 5 ) );
-	return true;
-
-}
-
-/** Least squares for v ≈ a·x + b·y + c·z + d; rows are [x, y, z, v]. Returns [a, b, c, d]. */
-function solveAffine( rows ) {
-
-	if ( rows.length < 4 ) return null;
-	const A = Array.from( { length: 4 }, () => new Array( 5 ).fill( 0 ) );
-	for ( const [ x, y, z, v ] of rows ) {
-
-		const r = [ x, y, z, 1 ];
-		for ( let i = 0; i < 4; i ++ ) {
-
-			for ( let j = 0; j < 4; j ++ ) A[ i ][ j ] += r[ i ] * r[ j ];
-			A[ i ][ 4 ] += r[ i ] * v;
-
-		}
-
-	}
-
-	// Gauss-Jordan with partial pivoting
-	for ( let k = 0; k < 4; k ++ ) {
-
-		let piv = k;
-		for ( let i = k + 1; i < 4; i ++ ) if ( Math.abs( A[ i ][ k ] ) > Math.abs( A[ piv ][ k ] ) ) piv = i;
-		if ( Math.abs( A[ piv ][ k ] ) < 1e-12 ) return null;
-		[ A[ k ], A[ piv ] ] = [ A[ piv ], A[ k ] ];
-		for ( let i = 0; i < 4; i ++ ) {
-
-			if ( i === k ) continue;
-			const f = A[ i ][ k ] / A[ k ][ k ];
-			for ( let j = k; j < 5; j ++ ) A[ i ][ j ] -= f * A[ k ][ j ];
-
-		}
-
-	}
-
-	return A.map( ( row, i ) => row[ 4 ] / row[ i ] );
-
-}
-
-
-// ---- Unreal's eye constants (M_eye_eyeball_unified, MetaHuman preset)
-const CORNEA_SIZE = 0.165; // uv radius the baked iris map fills (its edge is the cornea's)
-const BAKED_PUPIL = 0.125 * 2 * CORNEA_SIZE; // painted pupil of the baked iris maps, in eye uv
-const REFRACTION_IOR = 1.41;
-const IRIS_CUP = 0.25; // iris normal = T_Eye_N at strength 1.25 on the cornea: 25 % past flat, so slightly cupped
-const SCLERA_SCATTER_TINT = vec3( 1.0, 0.9, 0.88 ); // Sclera Transmission Color, normalised
+const BAKED_PUPIL = 0.25; // painted pupil of the baked iris maps, in iris radii
+const RELIEF_MM = 0.6;
+const SCLERA_SCATTER_TINT = vec3( 1.0, 0.9, 0.88 ); // Unreal's Sclera Transmission Color, normalised
+const ARC_TINT = vec3( 1.0, 0.86, 0.74 );
 
 const circularMask = ( length, size, softness ) => smoothstep( size - softness / 2, size + softness / 2, length ).oneMinus();
 
@@ -226,30 +92,69 @@ class EyeLightingModel extends PhysicalLightingModel {
 
 	direct( { lightDirection: L, lightColor, reflectedLight } ) {
 
-		const P = eyeParams;
+		const P = eyeParams, E = this.eye;
 		const N = normalView; // smooth cornea / sclera normal map
 		const dotNL = N.dot( L ).clamp();
 
 		// wet cornea and sclera: one GGX lobe
 		const spec = BRDF_GGX( { lightDirection: L, f0: specularColorBlended, f90: float( 1 ), roughness } );
-		reflectedLight.directSpecular.addAssign( dotNL.mul( lightColor ).mul( spec ) );
+		reflectedLight.directSpecular.addAssign( dotNL.mul( lightColor ).mul( spec ).mul( E.lids.open( L ) ) );
 
-		// iris (Unreal's EyeBxDF): N·L on the iris normal times the caustic lobe
-		const irisNoL = this.irisNormal.dot( L ).clamp();
-		const power = mix( float( 12 ), float( 1 ), irisNoL );
-		const caustic = this.causticNormal.dot( L ).clamp().pow( power ).mul( power.add( 1 ) ).mul( 0.2 ).add( 0.8 );
-		const iris = irisNoL.mul( mix( float( 1 ), caustic, P.caustic ) );
+		// ---- the light in eye space
+		const l = vec3( L.dot( E.U ), L.dot( E.V ), L.dot( E.F ) ).toVar();
+		const side = l.xy.length().max( 1e-4 );
+		const towards = l.xy.div( side ); // across the iris, towards the light
 
-		// sclera: Lambert + the light wrapped past the terminator (energy-normalised), slightly warm
-		const w = P.scleraScatter;
+		// iris: what the cornea lets through, focused
+		const spot = E.hit.div( IRIS_RADIUS );
+		const along = spot.dot( towards ), across = spot.dot( vec2( towards.y.negate(), towards.x ) ).abs();
+		const angle = l.z.clamp( - 1, 1 ).acos().div( MAX_ANGLE );
+		const focused = texture3D( irisLightTexture(), vec3( along.mul( 0.5 ).add( 0.5 ), across, angle.mul( 23 / 24 ).add( 0.5 / 24 ) ), 0 ).r;
+		// the limbus is translucent, so the rim is never quite dark
+		const rim = smoothstep( 0.6, 1, spot.length() ).mul( l.z.mul( 0.5 ).add( 0.5 ) ).mul( 0.22 );
+		const plain = l.z.clamp();
+		const light = mix( plain, focused.max( rim ), P.irisFocus );
+
+		// fibres: their slope against the refracted light, relative to a flat iris, and their short shadows
+		const inside = refract( vec3( l.xy, l.z.max( 0.05 ) ).normalize().negate(), vec3( 0, 0, 1 ), 1 / IOR ).negate();
+		const slope = E.irisNormal.dot( inside ).max( 0 ).div( inside.z.max( 0.3 ) );
+		const iris = light.mul( slope.min( 2.5 ) ).mul( E.reliefShadow( inside ) );
+
+		// sclera: Lambert; light wrapped past the terminator (energy-normalised, slightly warm) where the
+		// screen-space scattering doesn't do it
+		const w = P.scleraScatter.mul( skinScreenScatter.mul( P.scleraSoft.sign() ).oneMinus() );
 		const wrapped = N.dot( L ).add( w ).div( w.add( 1 ) ).clamp().div( w.add( 1 ) );
 		const sclera = vec3( dotNL ).add( SCLERA_SCATTER_TINT.mul( wrapped.sub( dotNL ).max( 0 ) ) );
+
+		// limbal arc: on the limbus, opposite a light from the side
+		const opposite = E.radialDir.dot( towards ).negate().clamp().pow( 3 );
+		const arc = ARC_TINT.mul( opposite.mul( smoothstep( 0.45, 0.95, side ) ).mul( smoothstep( - 0.35, 0.1, l.z ) ).mul( E.limbusBand ).mul( P.limbalArc ) );
 
 		// light reflected by the cornea doesn't reach the iris / sclera
 		const halfDir = L.add( positionViewDirection ).normalize();
 		const F = F_Schlick( { f0: specularColorBlended, f90: float( 1 ), dotVH: positionViewDirection.dot( halfDir ).clamp() } );
-		const diffuse = mix( sclera, vec3( iris ), this.irisMask );
-		reflectedLight.directDiffuse.addAssign( diffuse.mul( lightColor ).mul( BRDF_Lambert( { diffuseColor: diffuseContribution } ) ).mul( F.oneMinus() ) );
+		const diffuse = mix( sclera, vec3( iris ), E.irisMask ).add( arc );
+		// the shadow maps hold the lids' shadow, but not what the lashes and the lid's thickness add
+		reflectedLight.directDiffuse.addAssign( diffuse.mul( E.lids.light.sqrt() ).mul( lightColor ).mul( BRDF_Lambert( { diffuseColor: diffuseContribution } ) ).mul( F.oneMinus() ) );
+
+	}
+
+	indirect( builder ) {
+
+		super.indirect( builder );
+		const { indirectDiffuse, indirectSpecular } = builder.context.reflectedLight;
+		const { lids } = this.eye;
+		indirectDiffuse.mulAssign( lids.light );
+		const mirrored = positionViewDirection.negate().reflect( normalView );
+		indirectSpecular.mulAssign( lids.open( mirrored ).mul( 0.92 ).add( 0.08 ) ); // a lid is dark, not black
+
+	}
+
+	finish( builder ) {
+
+		super.finish( builder );
+		const { directDiffuse, indirectDiffuse } = builder.context.reflectedLight;
+		skinIrradiance.assign( directDiffuse.add( indirectDiffuse ).div( diffuseContribution.max( 1e-4 ) ) );
 
 	}
 
@@ -276,62 +181,106 @@ export class EyeMaterial extends THREE.MeshPhysicalNodeMaterial {
 		this.hasBakedMaps = uniform( 0 );
 		const baked = this.hasBakedMaps.mul( P.bakedMaps );
 
-		// ---- eye frame in view space
-		const e = attribute( 'eyeCoord', 'vec3' ).normalize(); // point on the unit eyeball
+		// ---- eye space in view space: the normal and the U axis are known in both
+		const p = attribute( 'eyeCoord', 'vec3' ); // mm
+		const n = attribute( 'eyeNormal', 'vec3' ).normalize();
 		const M = attribute( 'eyeUVMap', 'vec4' );
 		const uvc = attribute( 'eyeUVCenter', 'vec2' );
-		const N0 = normalViewGeometry; // smooth sphere normal
+		const N0 = normalViewGeometry;
 		const U = tangentView.normalize();
 		// N0 = x U + y V + z F  ->  rotate W (N0 without its U part) back by the angle atan(y, z)
-		const W = N0.sub( U.mul( e.x ) ).normalize();
-		const yz = vec2( e.y, e.z );
-		const yzLen = yz.length().max( 1e-4 );
-		const F = W.mul( e.z.div( yzLen ) ).add( cross( U, W ).mul( e.y.div( yzLen ) ) ).normalize();
+		const W = N0.sub( U.mul( n.x ) ).normalize();
+		const yz = n.yz.length().max( 1e-4 );
+		const F = W.mul( n.z.div( yz ) ).add( cross( U, W ).mul( n.y.div( yz ) ) ).normalize();
 		const V = cross( F, U );
 
-		const toUV = ( xy ) => uvc.add( vec2( M.x.mul( xy.x ).add( M.y.mul( xy.y ) ), M.z.mul( xy.x ).add( M.w.mul( xy.y ) ) ) );
-		const uvPerEye = M.x.mul( M.w ).sub( M.y.mul( M.z ) ).abs().sqrt(); // uv units per eyeball radius
+		const uvDir = ( xy ) => vec2( M.x.mul( xy.x ).add( M.y.mul( xy.y ) ), M.z.mul( xy.x ).add( M.w.mul( xy.y ) ) );
 
-		// ---- cornea refraction onto the iris plane
+		// ---- through the cornea onto the iris
 		const viewDir = positionViewDirection; // surface -> eye
-		const vE = vec3( viewDir.dot( U ), viewDir.dot( V ), viewDir.dot( F ) );
-		const r = refract( vE.negate(), e, 1 / REFRACTION_IOR );
-		const rhoLimbus = P.irisUVRadius.div( uvPerEye );
-		const zLimbus = rhoLimbus.mul( rhoLimbus ).oneMinus().max( 0 ).sqrt();
-		const zIris = zLimbus.sub( P.irisDepth );
-		const travel = e.z.sub( zIris ).max( 0 ).div( r.z.negate().max( 0.1 ) );
-		const hit = e.xy.add( r.xy.mul( travel.mul( P.refraction ) ) ); // on the iris plane, eye frame
-		const radial = U.mul( hit.x ).add( V.mul( hit.y ) ); // the same, view space (from the gaze axis)
-		const radialDir = radial.div( radial.length().max( 1e-5 ) );
+		const v = vec3( viewDir.dot( U ), viewDir.dot( V ), viewDir.dot( F ) );
+		const bent = refract( v.negate(), n, 1 / IOR );
+		const ray = mix( v.negate(), bent, P.refraction );
+		const run = ray.xy.div( ray.z.negate().max( 0.12 ) ); // sideways mm per mm of depth
+		const irisZ = ( xy ) => P.irisRecess.mul( xy.length().div( CORNEA_EDGE ).oneMinus().max( 0 ).mul( IRIS_DOME ).sub( IRIS_DEPTH ) );
+		const reach = ( z ) => p.xy.add( run.mul( p.z.sub( z ).max( 0 ) ) );
+		const base = reach( irisZ( reach( irisZ( p.xy ) ) ) );
 
+		// ---- iris texture lookup: pupil dilation is a radial remap [0, p1] -> [0, p0], [p1, 1] -> [p0, 1]
+		const pupilOfEye = uniform( new THREE.Vector2( 1, 1 ) ).onObjectUpdate( ( { object } ) => object?.userData.eyePupil ?? ONE );
+		const pupilMorph = mix( pupilOfEye.x, pupilOfEye.y, attribute( 'eyeIndex', 'float' ).clamp() );
+		const p0 = mix( P.pupilUVRadius.div( P.irisUVRadius ), float( BAKED_PUPIL ), baked );
+		const p1 = varying( p0.mul( P.pupilScale ).mul( pupilMorph ).clamp( 0.08, 0.8 ), 'vEyePupil' );
+		const lookup = ( xy ) => { // -> (direction in uv, remapped radius): the iris alone fills 0 … 1
+
+			const r = xy.length().div( IRIS_RADIUS );
+			const d = uvDir( xy );
+			// no select(): what its first branch computes is not there for the second one
+			const remapped = r.min( p1 ).mul( p0.div( p1 ) ).add( r.sub( p1 ).max( 0 ).mul( p0.oneMinus().div( p1.oneMinus() ) ) );
+			return d.div( d.length().max( 1e-6 ) ).mul( remapped );
+
+		};
+
+		const bakedUV = ( xy ) => lookup( xy ).mul( 0.5 ).add( 0.5 );
+		const gltfUV = ( xy ) => lookup( xy ).mul( P.irisUVRadius ).add( uvc );
+
+		// ---- relief: fibres brighter than their surroundings stand proud
+		this.irisMapNode = texture( GREY, uv() );
+		const irisMap = this.irisMapNode;
+		const baseUV = bakedUV( base );
+		const lod = baseUV.dFdx().length().max( baseUV.dFdy().length() ).mul( 1024 ).max( 1 ).log2().clamp( 0, 6 );
+		const around = luminance( irisMap.sample( baseUV ).level( 5 ).rgb ).max( 0.004 );
+		const height = ( xy ) => luminance( irisMap.sample( bakedUV( xy ) ).level( lod ).rgb ).div( around ).mul( 0.5 ).clamp( 0, 1 );
+		const tall = P.irisRelief.mul( RELIEF_MM ).mul( baked );
+		const relief = Fn( () => {
+
+			// computed here, before the If: the shader uses them after it as well
+			for ( const node of [ run, tall, lod, around, p0, p1 ] ) node.toVar();
+			const STEPS = 8;
+			const top = base.sub( run.mul( tall ) ).toVar();
+			const at = base.toVar();
+			const before = float( 0 ).toVar();
+			If( tall.greaterThan( 0.001 ), () => {
+
+				Loop( { start: 0, end: STEPS }, ( { i } ) => {
+
+					const depth = float( i ).div( STEPS - 1 ).toVar();
+					at.assign( top.add( run.mul( tall.mul( depth ) ) ) );
+					const gap = height( at ).oneMinus().sub( depth ).toVar(); // > 0: still above the fibres
+					If( gap.lessThanEqual( 0 ), () => {
+
+						// back to where the ray crossed the surface between the two last steps
+						const back = gap.negate().div( before.sub( gap ).max( 1e-4 ) ).div( STEPS - 1 );
+						at.subAssign( run.mul( tall.mul( back.min( depth ) ) ) );
+						Break();
+
+					} );
+					before.assign( gap );
+
+				} );
+
+			} );
+			return at;
+
+		} )();
+		const hit = relief.toVar( 'eyeHit' ); // where the line of sight meets the iris, mm
+
+		// ---- masks: baked maps = Unreal's soft ones; glTF texture = a crisp edge at the painted limbus
 		const uvSurface = uv();
 		const uvLength = uvSurface.sub( uvc ).length();
 		const rSurface = uvLength.div( P.irisUVRadius );
-		// iris vs sclera: glTF texture = a crisp edge at the painted limbus (WGSL smoothstep needs low <
-		// high); baked maps = Unreal's masks (iris shading: Cornea Size + Iris Mask Offset, softness
-		// 0.0628; colour: the Cornea Mask, Cornea Size with the Corneal Limbus softness 0.055)
 		const gltfMask = smoothstep( 0.94, 1.04, rSurface ).oneMinus();
-		const irisMask = mix( gltfMask, circularMask( uvLength, CORNEA_SIZE - 0.01, 0.0628 ), baked );
-		const corneaMask = mix( gltfMask, circularMask( uvLength, CORNEA_SIZE, 0.055 ), baked );
+		const irisMask = mix( gltfMask, circularMask( uvLength, CORNEA_UV - 0.01, 0.0628 ), baked );
+		const corneaMask = mix( gltfMask, circularMask( uvLength, CORNEA_UV, 0.055 ), baked );
 
-		// pupil dilation: radial remap [0, p1] -> [0, p0], [p1, 1] -> [p0, 1]
-		const d = toUV( hit ).sub( uvc );
-		const rr = d.length().div( P.irisUVRadius );
-		const p0 = mix( P.pupilUVRadius, float( BAKED_PUPIL ), baked ).div( P.irisUVRadius );
-		const p1 = p0.mul( P.pupilScale ).clamp( 0.05, 0.9 );
-		const rrRemap = select( rr.lessThan( p1 ), rr.mul( p0.div( p1 ) ), p0.add( rr.sub( p1 ).mul( p0.oneMinus().div( p1.oneMinus() ) ) ) );
-		const rrIris = select( rr.lessThan( 1 ), rrRemap, rr );
-		const uvIris = uvc.add( d.div( rr.max( 1e-4 ) ).mul( rrIris ) );
-		const uvEye = mix( uvSurface, uvIris, corneaMask );
-		// the baked iris map holds the iris alone, out to the cornea size
-		const irisUV = uvIris.sub( uvc ).div( 2 * CORNEA_SIZE ).add( 0.5 );
+		const rr = hit.length().div( IRIS_RADIUS );
 
 		// ---- albedo
-		this.irisMapNode = texture( GREY, irisUV );
 		this.scleraMapNode = texture( GREY, uvSurface );
-		this.irisNormalMapNode = texture( FLAT_NORMAL, irisUV );
+		this.irisNormalMapNode = texture( FLAT_NORMAL, bakedUV( hit ) );
 		this.scleraNormalMapNode = texture( FLAT_NORMAL, uvSurface );
-		const bakedAlbedo = mix( this.scleraMapNode.rgb, this.irisMapNode.rgb, corneaMask );
+		const bakedAlbedo = mix( this.scleraMapNode.rgb, irisMap.sample( bakedUV( hit ) ).level( lod ).rgb, corneaMask );
+		const uvEye = mix( uvSurface, gltfUV( hit ), corneaMask );
 		let albedo = mix( map ? texture( map, uvEye ).rgb : vec3( 0.8 ), bakedAlbedo, baked );
 
 		// iris colour: keep the painted fibres' brightness pattern, replace their colour
@@ -342,18 +291,13 @@ export class EyeMaterial extends THREE.MeshPhysicalNodeMaterial {
 		const irisOnly = corneaMask.mul( smoothstep( p1.mul( 0.9 ), p1.mul( 1.25 ), rr ) );
 		albedo = mix( albedo, P.irisColor.mul( fibre ), P.irisTint.mul( irisOnly ) );
 		// pupil: replaced by the pupil colour inside the (dilated) pupil, seen through the cornea
-		const pupilMask = smoothstep( p1.mul( 0.82 ), p1.mul( 1.06 ), rr ).oneMinus().mul( corneaMask );
+		const pupilMask = smoothstep( p1.mul( 0.86 ), p1.mul( 1.05 ), rr ).oneMinus().mul( corneaMask );
 		albedo = mix( albedo, P.pupilColor, pupilMask );
-
-		// caustics compensation (Unreal): the iris brightens where the cornea is seen edge-on, by a
-		// Fresnel term on a cupped normal (T_Eye_N at 0.75 strength) over the iris
-		const cupTilt = rr.div( 1.2 ).clamp( 0, 1 ).sqrt().mul( 0.75 );
-		const cupNormal = N0.mul( cupTilt.mul( cupTilt ).oneMinus().sqrt() ).sub( radialDir.mul( cupTilt ) );
-		const fresnel = cupNormal.dot( viewDir ).max( 0 ).oneMinus().pow( 2.25 ).mul( 0.96 ).add( 0.04 ).clamp();
-		albedo = albedo.mul( mix( float( 1 ), P.causticBoost, fresnel.mul( corneaMask ).mul( pupilMask.oneMinus() ) ) );
+		// looking past the iris' edge from the side: the dark root behind the limbus
+		const root = smoothstep( 1.02, 1.35, rr ).mul( 0.85 ).oneMinus();
 
 		const limbalRing = float( 1 ).sub( P.limbus.mul( smoothstep( 0.72, 0.98, rr ).mul( smoothstep( 0.98, 1.12, rSurface ).oneMinus() ) ) );
-		this.colorNode = albedo.mul( mix( P.scleraBrightness, P.irisBrightness.mul( limbalRing ), corneaMask ) );
+		this.colorNode = albedo.mul( mix( P.scleraLevel, P.irisBrightness.mul( limbalRing ).mul( root ), corneaMask ) );
 
 		// ---- surface normal: smooth cornea, sclera normal map (derivative frame on the smooth normal;
 		// Unreal's maps are DirectX, green = +v, the glTF one carries its own flip in normalScale)
@@ -368,28 +312,78 @@ export class EyeMaterial extends THREE.MeshPhysicalNodeMaterial {
 		const scleraN = T.mul( s ).mul( tn.x ).add( B.mul( s ).mul( tn.y ) ).add( N0.mul( tn.z ) ).normalize();
 		this.normalNode = mix( scleraN, N0, irisMask ).normalize();
 
-		// ---- iris normal (diffuse only): the iris plane, slightly cupped, with the baked iris normal
-		// map on top (its +u / +v directions on the iris plane from the eye -> uv map)
-		const cupped = F.sub( radial.mul( IRIS_CUP ) ).normalize();
+		// ---- iris normal, in eye space: the baked map on the iris plane (+u / +v from the eye -> uv map)
 		const det = M.x.mul( M.w ).sub( M.y.mul( M.z ) );
-		const Ti = U.mul( M.w ).sub( V.mul( M.z ) ).div( det ).normalize(); // d(xy)/du
-		const Bi = V.mul( M.x ).sub( U.mul( M.y ) ).div( det ).normalize(); // d(xy)/dv
+		const Ti = vec2( M.w, M.z.negate() ).div( det ).normalize(); // d(xy)/du
+		const Bi = vec2( M.y.negate(), M.x ).div( det ).normalize(); // d(xy)/dv
 		const tni = this.irisNormalMapNode.xyz.mul( 2 ).sub( 1 );
-		const irisMapped = Ti.mul( tni.x ).add( Bi.mul( tni.y ) ).add( cupped.mul( tni.z ) ).normalize();
-		this.irisNormal = mix( cupped, irisMapped, baked ).normalize();
+		const irisNormal = mix( vec3( 0, 0, 1 ), vec3( Ti.mul( tni.x ).add( Bi.mul( tni.y ) ), tni.z ).normalize(), baked ).normalize();
 
-		// caustic normal (Unreal): from the iris plane towards -N with distance from the pupil
-		// ("Iris Concavity" 0.15 / power 0.35)
-		const irisDistance = d.length().div( CORNEA_SIZE ).mul( 0.15 ).max( 1e-6 ).pow( 0.35 );
-		this.causticNormal = mix( F, N0.negate(), irisMask.mul( irisDistance ) ).normalize();
-		this.irisMaskNode = irisMask;
+		// shadow of the fibres between the iris and the light (a few steps towards it)
+		const reliefShadow = ( inside ) => {
 
-		// ---- specular: one wet lobe, F0 = ((1.4 - 1) / (1.4 + 1))² ≈ 0.028 (Unreal's cornea)
-		this.roughnessNode = P.corneaRoughness;
+			const across = inside.xy.div( inside.z.max( 0.35 ) ).mul( tall );
+			const here = height( hit );
+			let blocked = float( 0 );
+			for ( const k of [ 0.18, 0.42, 0.75 ] ) blocked = blocked.max( height( hit.add( across.mul( k ) ) ).sub( here ).sub( k ) );
+			return blocked.mul( 2.2 ).clamp( 0, 0.8 ).oneMinus();
+
+		};
+
+		// ---- the lids: how far (mm) this point is from their margins, over the eye's surface
+		const first = uniform( 0 ).onObjectUpdate( ( { object } ) => object?.userData.eyeFirst ?? 0 );
+		const row = varying( first.add( attribute( 'eyeIndex', 'float' ) ), 'vEyeLids' ).add( 0.5 ).toInt().mul( lidUniforms.stride );
+		const lidRow = ( i ) => lidUniforms.data.element( row.add( i ) );
+		const [ mx, my ] = [ lidRow( 0 ), lidRow( 1 ) ];
+		const x = mx.xyz.dot( p ).add( mx.w ), y = my.xyz.dot( p ).add( my.w );
+		const step = 2 * LID_REACH / ( LID_SAMPLES - 1 );
+		const column = x.add( LID_REACH ).div( step ).clamp( 0, LID_SAMPLES - 1.001 );
+		const outline = mix( lidRow( column.toInt().add( 3 ) ), lidRow( column.toInt().add( 4 ) ), column.fract() );
+		const margin = outline.xy, slope = outline.zw;
+		const gap = vec2( margin.x.sub( y ), y.sub( margin.y ) ).div( slope.mul( slope ).add( 1 ).sqrt() ).max( 0 ); // upper, lower
+		const strength = P.lidShade.mul( lidUniforms.on );
+		// the tear line covers the first 0.5 - 0.8 mm; the upper lid overhangs further and carries the lashes
+		const shut = gap.sub( 0.5 ).max( 0 ).negate().div( vec2( 3, 1.5 ) ).exp().mul( vec2( 0.92, 0.6 ) );
+		const openness = mix( 1, shut.x.oneMinus().mul( shut.y.oneMinus() ), strength );
+		// light that gets there anyway has bounced off skin
+		const lidLight = vec3( openness.pow( 0.9 ), openness.pow( 1.06 ), openness.pow( 1.1 ) );
+		const lidUp = U.mul( my.x ).add( V.mul( my.y ) ).add( F.mul( my.z ) ).normalize();
+		const lidSide = U.mul( mx.x ).add( V.mul( mx.y ) ).add( F.mul( mx.z ) ).normalize();
+		// 1 where the direction clears both lids: how steeply it leaves the eye against how far the lid is
+		// and how high it stands (with the lashes' roots)
+		const open = ( dir ) => {
+
+			const sideways = dir.dot( lidSide ), upwards = dir.dot( lidUp ), out = dir.dot( N0 ).max( 0 );
+			const towards = vec2( upwards.sub( sideways.mul( slope.x ) ), sideways.mul( slope.y ).sub( upwards ) );
+			const clear = out.mul( gap ).div( vec2( 2.8, 1.2 ) ).sub( towards );
+			const pass = smoothstep( vec2( - 0.3 ), vec2( 0.35 ), clear );
+			return mix( 1, pass.x.mul( pass.y ), strength );
+
+		};
+
+		// ---- handed to the lighting model
+		const rs = p.xy.length();
+		this.eyeNodes = {
+			lids: { light: lidLight, open }, U, V, F, hit, irisMask, irisNormal, reliefShadow,
+			radialDir: p.xy.div( rs.max( 1e-4 ) ),
+			limbusBand: smoothstep( CORNEA_EDGE - 1.1, CORNEA_EDGE - 0.1, rs ).mul( smoothstep( CORNEA_EDGE + 0.1, CORNEA_EDGE + 0.9, rs ).oneMinus() )
+		};
+
+		// ---- specular: one wet lobe, F0 = ((1.4 - 1) / (1.4 + 1))² ≈ 0.028
+		this.roughnessNode = mix( P.scleraRoughness, P.corneaRoughness, corneaMask );
 		this.metalness = 0;
 		this.ior = 1.4;
 		this.specularIntensity = 1;
 		this.clearcoat = 0;
+
+		// ---- sclera irradiance for the skin's screen-space scattering (a = view z < 0 marks what is
+		// scattered, see SkinMaterial); the iris, below clear glass, stays sharp
+		const scatters = corneaMask.lessThan( 0.5 ).and( P.scleraSoft.greaterThan( 0 ) ).and( skinParams.enabled.greaterThan( 0.5 ) );
+		this.mrtNode = mrt( {
+			// the scattering adds ( blurred − sharp irradiance ) × this albedo: less of it, less softening
+			diffuseColor: vec4( diffuseColor.rgb.mul( mix( P.scleraSoft, 1, corneaMask ) ), diffuseColor.a ),
+			sss: vec4( skinIrradiance, select( scatters, positionView.z, float( 1 ) ) )
+		} );
 
 	}
 
@@ -410,11 +404,11 @@ export class EyeMaterial extends THREE.MeshPhysicalNodeMaterial {
 	setupLightingModel() {
 
 		const model = new EyeLightingModel();
-		model.irisNormal = this.irisNormal;
-		model.causticNormal = this.causticNormal;
-		model.irisMask = this.irisMaskNode;
+		model.eye = this.eyeNodes;
 		return model;
 
 	}
 
 }
+
+const ONE = new THREE.Vector2( 1, 1 );
